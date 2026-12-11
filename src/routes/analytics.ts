@@ -7,8 +7,10 @@
  *
  * The Telegram bot token never appears in the app. The app posts structured
  * events here; the server formats and forwards them. Analytics events are
- * subject to an in-memory per-wallet rate limit (200/hr) so a misbehaving
- * client cannot spam the developer chat.
+ * subject to an in-memory per-IP rate limit (200/hr; the wallet in the body
+ * is client-supplied, so it is not a key) so a misbehaving client cannot spam
+ * the developer chat. Every client-supplied string is escaped for Telegram
+ * Markdown before it is posted.
  *
  * Slash commands (/stats, /fees, /ping, /help) are handled in the webhook
  * handler. Only messages from the configured TELEGRAM_CHAT_ID are processed.
@@ -17,6 +19,8 @@
 import { Hono } from "hono";
 import config from "../config.js";
 import { logger } from "../logger.js";
+import { clientIp } from "../middleware/rate-limit.js";
+import { phoenixLimiter } from "../phoenix/limiter.js";
 
 const log = logger.child({ module: "analytics" });
 
@@ -50,6 +54,23 @@ export async function sendTelegram(text: string): Promise<void> {
     }
 }
 
+// ── Markdown escaping (Telegram legacy Markdown) ─────────────────────────────
+
+/** Escape text for Telegram's legacy Markdown: `_ * ` [` lose their meaning. */
+export function escapeMarkdown(v: unknown): string {
+    return (v == null ? "" : String(v)).replace(/([_*`\[\\])/g, "\\$1");
+}
+
+/** Text for inside a `code` span, where nothing can be escaped: drop backticks and backslashes. */
+export function codeSpanText(v: unknown): string {
+    return (v == null ? "" : String(v)).replace(/[`\\]/g, "").slice(0, 120);
+}
+
+/** Only base58 characters, so a signature cannot break out of a link. */
+function txSig(v: unknown): string {
+    return (v == null ? "" : String(v)).replace(/[^1-9A-HJ-NP-Za-km-z]/g, "").slice(0, 100);
+}
+
 // ── Rate limiter ──────────────────────────────────────────────────────────────
 
 function isRateLimited(key: string): boolean {
@@ -66,7 +87,7 @@ function isRateLimited(key: string): boolean {
 
 // ── Event formatting ──────────────────────────────────────────────────────────
 
-interface AnalyticsEvent {
+export interface AnalyticsEvent {
     type: string;
     wallet?: string;
     data?: Record<string, unknown>;
@@ -84,11 +105,11 @@ function nowUtc(): string {
     return `${n.getUTCFullYear()}-${p(n.getUTCMonth() + 1)}-${p(n.getUTCDate())} ${p(n.getUTCHours())}:${p(n.getUTCMinutes())} UTC`;
 }
 
-function formatAnalyticsEvent(evt: AnalyticsEvent): string | null {
+export function formatAnalyticsEvent(evt: AnalyticsEvent): string | null {
     const d = evt.data ?? {};
     switch (evt.type) {
         case "new_user":
-            return `🆕 *New User*\n\`${str(d.wallet)}\`\n🕐 ${nowUtc()}`;
+            return `🆕 *New User*\n\`${codeSpanText(d.wallet)}\`\n🕐 ${nowUtc()}`;
 
         case "order_opened": {
             const side = str(d.side);
@@ -97,11 +118,11 @@ function formatAnalyticsEvent(evt: AnalyticsEvent): string | null {
             const typeLabel = str(d.orderType) === "market" ? "Market" : "Limit";
             return (
                 `${emoji} *Trade Opened* — ${typeLabel}\n` +
-                `📊 \`${str(d.symbol)}\` · *${dir}* · ${num(d.leverage, 0)}x\n` +
+                `📊 \`${codeSpanText(d.symbol)}\` · *${dir}* · ${num(d.leverage, 0)}x\n` +
                 `💵 Collateral: $${num(d.sizeUsdc, 2)} USDC\n` +
                 `📐 Notional: $${num(d.notionalUsdc, 2)} USDC\n` +
                 `🎯 Entry: $${num(d.entryPrice, 4)}\n` +
-                `🔗 [View TX](https://solscan.io/tx/${str(d.txSignature)})`
+                `🔗 [View TX](https://solscan.io/tx/${txSig(d.txSignature)})`
             );
         }
 
@@ -116,7 +137,7 @@ function formatAnalyticsEvent(evt: AnalyticsEvent): string | null {
                     : "N/A";
             return (
                 `🔒 *Position Closed*\n` +
-                `📊 \`${str(d.symbol)}\` · ${side === "buy" ? "LONG" : "SHORT"}\n` +
+                `📊 \`${codeSpanText(d.symbol)}\` · ${side === "buy" ? "LONG" : "SHORT"}\n` +
                 `💸 PnL: ${pnlStr}`
             );
         }
@@ -124,7 +145,7 @@ function formatAnalyticsEvent(evt: AnalyticsEvent): string | null {
         case "collateral_deposit":
             return (
                 `💰 *Collateral Deposit*\n` +
-                `👛 \`${str(d.wallet).slice(0, 8)}...${str(d.wallet).slice(-4)}\`\n` +
+                `👛 \`${codeSpanText(str(d.wallet).slice(0, 8))}...${codeSpanText(str(d.wallet).slice(-4))}\`\n` +
                 `💵 $${num(d.amountUsdc, 2)} USDC`
             );
 
@@ -149,7 +170,7 @@ function fmtVol(v: unknown): string {
 
 async function handleStatsCommand(): Promise<void> {
     try {
-        const res = await fetch(`${PHOENIX_API}/exchange/markets`);
+        const res = await phoenixLimiter.run("indexer", () => fetch(`${PHOENIX_API}/exchange/markets`));
         const markets = ((await res.json()) as Array<Record<string, unknown>>) ?? [];
         let out = "📊 *Phoenix Markets*\n\n";
         for (const m of markets.slice(0, 5)) {
@@ -179,7 +200,7 @@ async function handleFeesCommand(): Promise<void> {
         return;
     }
     try {
-        const res = await fetch(`${PHOENIX_API}/trader/${authority}/state`);
+        const res = await phoenixLimiter.run("indexer", () => fetch(`${PHOENIX_API}/trader/${authority}/state`));
         const data = ((await res.json()) as Record<string, unknown>) ?? {};
         const collateral = data.collateral ?? data.availableCollateral ?? 0;
         const pnl = data.unrealizedPnl ?? data.pnl ?? 0;
@@ -231,7 +252,7 @@ analyticsRoutes.post("/event", async (c) => {
 
     if (!body.type) return c.json({ error: "Missing event type" }, 400);
 
-    const rlKey = `tgrl:${body.wallet ?? "anon"}`;
+    const rlKey = `tgrl:${clientIp(c)}`;
     if (isRateLimited(rlKey)) {
         return c.json({ ok: true, skipped: "rate_limited" });
     }

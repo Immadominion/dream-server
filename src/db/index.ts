@@ -21,7 +21,7 @@ const { Pool } = pg;
 const isInternalHost = /\.railway\.internal/.test(config.DATABASE_URL);
 const useSsl = config.NODE_ENV === "production" && !isInternalHost;
 
-const pool = new Pool({
+export const pool = new Pool({
     connectionString: config.DATABASE_URL,
     max: 20,
     idleTimeoutMillis: 30000,

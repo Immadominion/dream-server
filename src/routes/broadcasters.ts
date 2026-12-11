@@ -8,8 +8,11 @@
  *   GET  /v1/broadcasters/me       — own profile
  *   GET  /v1/broadcasters/earnings — earnings history + stats
  *   POST /v1/broadcasters/register — register or update profile
- *   POST /v1/broadcasters/attribution — record a copy-trade attribution
  *   POST /v1/broadcasters/payout   — request payout of claimable balance
+ *                                    (needs a v1 bound signature)
+ *
+ * Attribution (earnings per copied trade) is recorded only by the copy
+ * engine (src/engine/attribution.ts), never from a client request.
  */
 
 import { zValidator } from "@hono/zod-validator";
@@ -19,14 +22,13 @@ import { z } from "zod";
 import config from "../config.js";
 import db from "../db/index.js";
 import {
-    broadcasterCopiers,
     broadcasterEarnings,
     broadcasterPayouts,
     broadcasters,
 } from "../db/schema.js";
-import { walletAuth, type WalletAuthEnv } from "../middleware/wallet-auth.js";
+import { requireBoundAuth, walletAuth, type WalletAuthEnv } from "../middleware/wallet-auth.js";
 import { logger } from "../logger.js";
-import { sendTelegram } from "./analytics.js";
+import { escapeMarkdown, sendTelegram } from "./analytics.js";
 
 const log = logger.child({ module: "broadcasters" });
 
@@ -229,132 +231,34 @@ broadcastersAuth.post("/register", zValidator("json", registerSchema), async (c)
     return c.json({ ok: true, broadcaster: sanitizeForClient(updated!) });
 });
 
-const attributionSchema = z.object({
-    broadcasterAddress: z.string().min(1),
-    market: z.string().max(24).optional().default(""),
-    side: z.string().max(8).optional().default(""),
-    notionalUsdc: z.number().nonnegative(),
-    eventType: z.enum(["open", "opened", "increase", "increased"]),
-});
-
-broadcastersAuth.post(
-    "/attribution",
-    zValidator("json", attributionSchema),
-    async (c) => {
-        const copierAddress = c.get("walletAddress");
-        const body = c.req.valid("json");
-
-        if (body.broadcasterAddress === copierAddress) {
-            return c.json({ error: "Self attribution is not allowed" }, 400);
-        }
-
-        const [broadcaster] = await db
-            .select()
-            .from(broadcasters)
-            .where(
-                and(
-                    eq(broadcasters.address, body.broadcasterAddress),
-                    eq(broadcasters.isActive, true)
-                )
-            )
-            .limit(1);
-
-        if (!broadcaster) return c.json({ error: "Broadcaster not found" }, 404);
-
-        const builderFeeUsd = body.notionalUsdc * (config.BUILDER_FEE_BPS / 10_000);
-        const earnedUsd = builderFeeUsd * (broadcaster.revenueShareBps / 10_000);
-        const now = new Date();
-        const truncatedCopier =
-            copierAddress.length > 12
-                ? `${copierAddress.slice(0, 8)}...${copierAddress.slice(-4)}`
-                : copierAddress;
-
-        await db.transaction(async (tx) => {
-            await tx
-                .insert(broadcasterCopiers)
-                .values({
-                    broadcasterAddress: body.broadcasterAddress,
-                    copierAddress,
-                    lastSeenAt: now,
-                })
-                .onConflictDoUpdate({
-                    target: [broadcasterCopiers.broadcasterAddress, broadcasterCopiers.copierAddress],
-                    set: { lastSeenAt: now },
-                });
-
-            const [{ count }] = await tx
-                .select({ count: sql<number>`count(*)::int` })
-                .from(broadcasterCopiers)
-                .where(eq(broadcasterCopiers.broadcasterAddress, body.broadcasterAddress));
-
-            await tx
-                .update(broadcasters)
-                .set({
-                    fillsCount: sql`${broadcasters.fillsCount} + 1`,
-                    volumeUsd: sql`${broadcasters.volumeUsd} + ${body.notionalUsdc}`,
-                    lifetimeUsd: sql`${broadcasters.lifetimeUsd} + ${earnedUsd}`,
-                    claimableUsd: sql`${broadcasters.claimableUsd} + ${earnedUsd}`,
-                    copierCount: count,
-                    updatedAt: now,
-                })
-                .where(eq(broadcasters.address, body.broadcasterAddress));
-
-            await tx.insert(broadcasterEarnings).values({
-                broadcasterAddress: body.broadcasterAddress,
-                type: "copy",
-                copierAddress: truncatedCopier,
-                market: body.market,
-                side: body.side,
-                notionalUsd: body.notionalUsdc,
-                builderFeeUsd,
-                earnedUsd,
-                createdAt: now,
-            });
-        });
-
-        // Refresh for accurate aggregates in response.
-        const [updated] = await db
-            .select()
-            .from(broadcasters)
-            .where(eq(broadcasters.address, body.broadcasterAddress))
-            .limit(1);
-
-        return c.json({
-            ok: true,
-            broadcasterAddress: body.broadcasterAddress,
-            builderFeeUsd: safeFixed(builderFeeUsd, 6),
-            earnedUsd: safeFixed(earnedUsd, 6),
-            lifetimeUsd: safeFixed(updated!.lifetimeUsd, 6),
-            claimableUsd: safeFixed(updated!.claimableUsd, 6),
-            copierCount: updated!.copierCount,
-        });
-    }
-);
-
-broadcastersAuth.post("/payout", async (c) => {
+broadcastersAuth.post("/payout", requireBoundAuth, async (c) => {
     const address = c.get("walletAddress");
-    const [broadcaster] = await db
-        .select()
-        .from(broadcasters)
-        .where(and(eq(broadcasters.address, address), eq(broadcasters.isActive, true)))
-        .limit(1);
-
-    if (!broadcaster) return c.json({ error: "Broadcaster not found" }, 404);
-
-    const amount = safeFixed(broadcaster.claimableUsd, 6);
-    if (amount < config.PAYOUT_MIN_USD) {
-        return c.json(
-            { error: "Below minimum payout", claimableUsd: amount, payoutMinUsd: config.PAYOUT_MIN_USD },
-            400
-        );
-    }
-
     const now = new Date();
 
-    await db.transaction(async (tx) => {
+    // One statement takes the whole claimable balance: it locks the row,
+    // zeroes it and returns what was there, so two concurrent requests can
+    // never pay the same balance twice.
+    const amount = await db.transaction(async (tx) => {
+        const taken = await tx.execute<{ amount: number }>(sql`
+            UPDATE ${broadcasters} AS b
+            SET claimable_usd = 0,
+                paid_out_usd = b.paid_out_usd + o.claimable_usd,
+                updated_at = ${now}
+            FROM (
+                SELECT address, claimable_usd FROM ${broadcasters}
+                WHERE address = ${address} AND is_active = true
+                FOR UPDATE
+            ) AS o
+            WHERE b.address = o.address AND o.claimable_usd >= ${config.PAYOUT_MIN_USD}
+            RETURNING o.claimable_usd AS amount
+        `);
+        const row = taken.rows[0];
+        if (!row) return null;
+        const paid = Number(row.amount);
+
         await tx.insert(broadcasterPayouts).values({
             broadcasterAddress: address,
-            amountUsd: amount,
+            amountUsd: paid,
             status: "requested",
             createdAt: now,
         });
@@ -362,39 +266,40 @@ broadcastersAuth.post("/payout", async (c) => {
         await tx.insert(broadcasterEarnings).values({
             broadcasterAddress: address,
             type: "payout",
-            earnedUsd: -amount,
+            earnedUsd: -paid,
             createdAt: now,
         });
-
-        await tx
-            .update(broadcasters)
-            .set({
-                claimableUsd: 0,
-                paidOutUsd: sql`${broadcasters.paidOutUsd} + ${amount}`,
-                updatedAt: now,
-            })
-            .where(eq(broadcasters.address, address));
+        return paid;
     });
 
-    if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_CHAT_ID) {
-        void sendTelegram(
-            `💸 *Payout requested*\n${broadcaster.displayName} \`${shortAddr(address)}\`\n` +
-            `Amount: $${amount.toFixed(2)} USDC`
+    const [current] = await db
+        .select()
+        .from(broadcasters)
+        .where(and(eq(broadcasters.address, address), eq(broadcasters.isActive, true)))
+        .limit(1);
+    if (!current) return c.json({ error: "Broadcaster not found" }, 404);
+
+    if (amount === null) {
+        const claimable = safeFixed(current.claimableUsd, 6);
+        return c.json(
+            { error: "Below minimum payout", claimableUsd: claimable, payoutMinUsd: config.PAYOUT_MIN_USD },
+            400
         );
     }
 
-    const [updated] = await db
-        .select()
-        .from(broadcasters)
-        .where(eq(broadcasters.address, address))
-        .limit(1);
+    if (config.TELEGRAM_BOT_TOKEN && config.TELEGRAM_CHAT_ID) {
+        void sendTelegram(
+            `💸 *Payout requested*\n${escapeMarkdown(current.displayName)} \`${shortAddr(address)}\`\n` +
+            `Amount: $${amount.toFixed(2)} USDC`
+        );
+    }
 
     log.info({ broadcaster: address, amountUsd: amount }, "payout requested");
 
     return c.json({
         ok: true,
-        amountUsd: amount,
-        paidOutUsd: safeFixed(updated!.paidOutUsd, 6),
+        amountUsd: safeFixed(amount, 6),
+        paidOutUsd: safeFixed(current.paidOutUsd, 6),
         claimableUsd: 0,
     });
 });

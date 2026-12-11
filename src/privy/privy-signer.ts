@@ -23,6 +23,43 @@ import { logger } from "../logger.js";
 
 const log = logger.child({ module: "privy-signer" });
 
+/** Thrown before any network call: nothing was signed or sent. */
+export class SignerNotConfiguredError extends Error {
+    constructor() {
+        super("PrivyServerSigner is not configured (missing app id/secret/authorization key)");
+        this.name = "SignerNotConfiguredError";
+    }
+}
+
+/** The fields of a Privy wallet the binding check reads. */
+export interface PrivyWalletInfo {
+    address: string;
+    chainType: string;
+    additionalSigners?: Array<{ signerId: string; overridePolicyIds?: string[] }>;
+}
+
+export type WalletBindingResult = { ok: true } | { ok: false; reason: string };
+
+/**
+ * Does this Privy wallet belong to `walletAddress`, with Dream's server
+ * signer attached under exactly the Phoenix-only policy? Pure, for tests.
+ */
+export function checkWalletBinding(
+    wallet: PrivyWalletInfo,
+    expected: { walletAddress: string; signerId: string; policyId: string }
+): WalletBindingResult {
+    if (wallet.chainType !== "solana") return { ok: false, reason: "privy_wallet_not_solana" };
+    if (wallet.address !== expected.walletAddress) return { ok: false, reason: "privy_wallet_address_mismatch" };
+    if (!expected.signerId || !expected.policyId) return { ok: false, reason: "signer_not_configured" };
+    const signer = (wallet.additionalSigners ?? []).find((s) => s.signerId === expected.signerId);
+    if (!signer) return { ok: false, reason: "server_signer_not_attached" };
+    const policies = signer.overridePolicyIds ?? [];
+    if (policies.length !== 1 || policies[0] !== expected.policyId) {
+        return { ok: false, reason: "server_signer_policy_mismatch" };
+    }
+    return { ok: true };
+}
+
 export class PrivyServerSigner {
     private static instance: PrivyServerSigner | null = null;
 
@@ -67,9 +104,7 @@ export class PrivyServerSigner {
         transaction: VersionedTransaction
     ): Promise<string> {
         if (!this.isConfigured) {
-            throw new Error(
-                "PrivyServerSigner is not configured (missing app id/secret/authorization key)"
-            );
+            throw new SignerNotConfiguredError();
         }
 
         const result = await this.client.walletApi.solana.signAndSendTransaction({
@@ -85,6 +120,33 @@ export class PrivyServerSigner {
             throw new Error("Privy did not return a transaction signature");
         }
         return signature;
+    }
+
+    /** Read a wallet's address and signers from Privy. */
+    async getWallet(privyWalletId: string): Promise<PrivyWalletInfo> {
+        if (!config.PRIVY_APP_ID || !config.PRIVY_APP_SECRET) throw new SignerNotConfiguredError();
+        return this.client.walletApi.getWallet({ id: privyWalletId });
+    }
+
+    /**
+     * Verify with Privy's API that `privyWalletId` is `walletAddress`'s
+     * Solana wallet and carries Dream's signer (PRIVY_SIGNER_ID) with exactly
+     * the Phoenix policy (PRIVY_PHOENIX_POLICY_ID). Any lookup failure is a
+     * refusal.
+     */
+    async verifyWalletBinding(privyWalletId: string, walletAddress: string): Promise<WalletBindingResult> {
+        let wallet: PrivyWalletInfo;
+        try {
+            wallet = await this.getWallet(privyWalletId);
+        } catch (err) {
+            log.warn({ err: err instanceof Error ? err.message : String(err) }, "privy wallet lookup failed");
+            return { ok: false, reason: "privy_wallet_lookup_failed" };
+        }
+        return checkWalletBinding(wallet, {
+            walletAddress,
+            signerId: config.PRIVY_SIGNER_ID,
+            policyId: config.PRIVY_PHOENIX_POLICY_ID,
+        });
     }
 }
 

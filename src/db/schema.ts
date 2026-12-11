@@ -29,6 +29,7 @@ import {
     index,
     uniqueIndex,
     primaryKey,
+    pgSequence,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
@@ -97,12 +98,27 @@ export type NewCopySubscription = typeof copySubscriptions.$inferInsert;
 // leader_snapshots
 // ═══════════════════════════════════════════════════════════════
 
+/** Versions for leader snapshots (see leaderSnapshots.seq). Never reused. */
+export const leaderSnapshotSeq = pgSequence("leader_snapshot_seq");
+
 export const leaderSnapshots = pgTable(
     "leader_snapshots",
     {
         leaderWallet: text("leader_wallet").primaryKey(),
-        /** Array of { market, side, size, entryPrice } captured last poll. */
+        /**
+         * Array of { market, side, size, entryPrice, pdaIndex, subaccountIndex,
+         * pendingClose? } captured last successful poll.
+         */
         positions: jsonb("positions").notNull(),
+        /**
+         * Version of this snapshot, from the `leader_snapshot_seq` sequence:
+         * changes diffed from it are keyed by it, so re-polling the same
+         * snapshot after a crash yields the same change ids (idempotency), and
+         * a deleted-then-recreated snapshot can never reuse one.
+         */
+        seq: bigint("seq", { mode: "number" })
+            .notNull()
+            .default(sql`nextval('leader_snapshot_seq')`),
         updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     }
 );
@@ -130,10 +146,36 @@ export const mirrorExecutions = pgTable(
         txSignature: text("tx_signature"),
         error: text("error"),
         createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+        /**
+         * pending (claimed, order in flight or unconfirmed) | done (confirmed)
+         * | failed (did not execute) | skipped (a check refused it) | unknown
+         * (the send may or may not have landed; never retried blindly).
+         * Rows from before this column are "done"/"failed" by `success`.
+         */
+        status: text("status").notNull().default("done"),
+        /**
+         * Idempotency: opens are `<snapshot seq>:<type>:<leader position key>`,
+         * close attempts `close:<open row id>:<attempt>`. Unique per
+         * (follower, leader, market), inserted BEFORE the order is sent.
+         */
+        changeId: text("change_id"),
+        subscriptionId: integer("subscription_id"),
+        /** Leader position this row mirrors: `<market>#<pda>:<subaccount>`. */
+        positionKey: text("position_key"),
+        /** long | short — the leader's side of that position. */
+        leaderSide: text("leader_side"),
+        /** Where the copy position sits in the follower's Phoenix accounts (opens). */
+        followerPdaIndex: integer("follower_pda_index"),
+        followerSubaccountIndex: integer("follower_subaccount_index"),
+        /** Opens: when the copy position was closed (by the engine or otherwise). */
+        closedAt: timestamp("closed_at", { withTimezone: true }),
+        updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     },
     (t) => [
         index("mirror_exec_follower_idx").on(t.followerWallet),
         index("mirror_exec_created_idx").on(t.createdAt),
+        uniqueIndex("mirror_exec_idempotency_uq").on(t.followerWallet, t.leaderWallet, t.market, t.changeId),
+        index("mirror_exec_follower_leader_status_idx").on(t.followerWallet, t.leaderWallet, t.status),
     ]
 );
 

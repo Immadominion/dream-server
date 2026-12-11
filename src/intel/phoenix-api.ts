@@ -8,7 +8,8 @@
 import config from "../config.js";
 import { logger } from "../logger.js";
 import { toNumber } from "../phoenix/amount.js";
-import { fetchJson, Gate, HttpError, TtlCache } from "./http.js";
+import { phoenixLimiter, type PhoenixPriority } from "../phoenix/limiter.js";
+import { fetchJson, HttpError, TtlCache } from "./http.js";
 
 const log = logger.child({ module: "phoenix-api" });
 
@@ -147,6 +148,10 @@ export interface RequestOpts {
     background?: boolean;
 }
 
+function priorityOf(opts: RequestOpts): PhoenixPriority {
+    return opts.background ? "indexer" : "intel";
+}
+
 export interface PhoenixApi {
     markets(): Promise<PhoenixMarketInfo[]>;
     traderState(authority: string, opts?: RequestOpts): Promise<RawTraderState | null>;
@@ -161,9 +166,13 @@ const FILL_PAGES = 2;
 
 export class PhoenixPublicClient implements PhoenixApi {
     private readonly cache = new TtlCache();
-    // Phoenix answers bursts with 429 + retry-after: 2. Four at a time, at
-    // most four starts a second, user requests ahead of the indexer.
-    private readonly gate = new Gate(4, 250);
+    // Phoenix answers bursts with 429 + retry-after: 2. Every Phoenix call in
+    // the process shares one limiter (src/phoenix/limiter.ts): order builds
+    // and copy-engine reads first, then user requests, then the indexer.
+    private readonly gate = {
+        run: <T>(task: () => Promise<T>, opts: RequestOpts = {}): Promise<T> =>
+            phoenixLimiter.run(priorityOf(opts), task),
+    };
     private feed: PhoenixMarketFeed | null = null;
 
     constructor(private readonly baseUrl = config.PHOENIX_API_URL) {}

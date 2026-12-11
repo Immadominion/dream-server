@@ -42,6 +42,9 @@ const envSchema = z.object({
     PRIVY_PHOENIX_POLICY_ID: z.string().default(""),
 
     LEADER_POLL_INTERVAL_MS: z.coerce.number().int().min(1000).default(6000),
+    // Signing guard: the highest ComputeBudget price (micro-lamports per CU)
+    // the server will sign on a Phoenix-built transaction.
+    PHOENIX_MAX_CU_PRICE_MICROLAMPORTS: z.coerce.number().int().min(0).default(2_000_000),
     DREAM_WORKER_URL: z.string().default(""),
 
     // Optional Supabase admin credentials used to enqueue copy-trade push
@@ -184,6 +187,11 @@ if (parsed.data.NODE_ENV === "production") {
     if (copyEnabled && !parsed.data.PRIVY_SIGNER_ID) {
         errors.push(
             "PRIVY_SIGNER_ID is required — clients cannot attach the server signer without it"
+        );
+    }
+    if ((copyEnabled || parsed.data.AGENT_LIVE_ENABLED) && !parsed.data.PRIVY_PHOENIX_POLICY_ID) {
+        errors.push(
+            "PRIVY_PHOENIX_POLICY_ID is required — without it the server signer is not limited to Phoenix"
         );
     }
     if (!parsed.data.DREAM_TREASURY_ADDRESS) {
