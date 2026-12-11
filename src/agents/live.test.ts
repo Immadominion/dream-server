@@ -22,6 +22,7 @@ function broker(deps: Partial<LiveBrokerDeps>) {
     const calls = { sent: 0, sleeps: 0 };
     const b = new PhoenixLiveBroker({
         build: async () => ({ transaction: {} as VersionedTransaction }),
+        guard: () => {},
         signAndSend: async () => {
             calls.sent += 1;
             return "sig-1";
@@ -53,6 +54,16 @@ describe("PhoenixLiveBroker", () => {
 
         const lost = broker({ signAndSend: async () => Promise.reject(new Error("Privy request timed out")) });
         expect(await lost.b.open(order)).toEqual({ ok: false, error: "Privy request timed out" });
+    });
+
+    it("never signs a transaction the signing guard rejects", async () => {
+        const unsafe = broker({
+            guard: () => {
+                throw new Error("instruction for a program outside Phoenix");
+            },
+        });
+        expect(await unsafe.b.open(order)).toEqual({ ok: false, error: "instruction for a program outside Phoenix", notSent: true });
+        expect(unsafe.calls.sent).toBe(0);
     });
 
     it("confirms a signature from its status: confirmed, failed, or unknown when it doesn't settle", async () => {

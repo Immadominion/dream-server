@@ -46,7 +46,7 @@ describe("POST /v1/copy/enable validation", () => {
     const enable = (body: unknown) => {
         const { app } = setup();
         const w = testWallet();
-        return { w, res: send(app, "/v1/copy/enable", w.bound("POST", "/v1/copy/enable"), body) };
+        return { w, res: send(app, "/v1/copy/enable", w.bound("POST", "/v1/copy/enable", Date.now(), JSON.stringify(body)), body) };
     };
 
     it.each([
@@ -67,7 +67,7 @@ describe("POST /v1/copy/enable validation", () => {
     it("rejects copying yourself", async () => {
         const { app } = setup();
         const w = testWallet();
-        const res = await send(app, "/v1/copy/enable", w.bound("POST", "/v1/copy/enable"), { leaderWallet: w.address });
+        const res = await send(app, "/v1/copy/enable", w.bound("POST", "/v1/copy/enable", Date.now(), JSON.stringify({ leaderWallet: w.address })), { leaderWallet: w.address });
         expect(res.status).toBe(400);
         expect(await res.json()).toEqual({ error: "cannot_copy_self" });
     });
@@ -77,7 +77,7 @@ describe("POST /v1/copy/register-signer", () => {
     it("refuses a Privy wallet that is not the caller's, before writing anything", async () => {
         const { app, verified } = setup({ ok: false, reason: "privy_wallet_address_mismatch" });
         const w = testWallet();
-        const res = await send(app, "/v1/copy/register-signer", w.bound("POST", "/v1/copy/register-signer"), { privyWalletId: "someone-else" });
+        const res = await send(app, "/v1/copy/register-signer", w.bound("POST", "/v1/copy/register-signer", Date.now(), JSON.stringify({ privyWalletId: "someone-else" })), { privyWalletId: "someone-else" });
         expect(res.status).toBe(403);
         expect(await res.json()).toEqual({ error: "privy_wallet_address_mismatch" });
         expect(verified).toEqual([["someone-else", w.address]]);

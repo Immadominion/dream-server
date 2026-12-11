@@ -113,7 +113,8 @@ describe.skipIf(!enabled)("Postgres: migration 0007, copy store, payout", () => 
         const w = testWallet();
         await db.insert(broadcasters).values({ address: w.address, displayName: "Pay_er*", claimableUsd: 100, paidOutUsd: 10 });
         const app = new Hono().route("/v1/broadcasters", broadcastersAuth);
-        const pay = () => app.request("/v1/broadcasters/payout", { method: "POST", headers: w.bound("POST", "/v1/broadcasters/payout"), body: "{}" });
+        let n = 0;
+        const pay = () => app.request("/v1/broadcasters/payout", { method: "POST", headers: w.bound("POST", "/v1/broadcasters/payout", Date.now() - ++n), body: "" });
         const res = await Promise.all([pay(), pay(), pay()]);
         const statuses = res.map((r) => r.status).sort();
         expect(statuses).toEqual([200, 400, 400]);
@@ -132,7 +133,7 @@ describe.skipIf(!enabled)("Postgres: migration 0007, copy store, payout", () => 
         const w = testWallet();
         await db.insert(broadcasters).values({ address: w.address, displayName: "Small", claimableUsd: 1 });
         const app = new Hono().route("/v1/broadcasters", broadcastersAuth);
-        const res = await app.request("/v1/broadcasters/payout", { method: "POST", headers: w.bound("POST", "/v1/broadcasters/payout"), body: "{}" });
+        const res = await app.request("/v1/broadcasters/payout", { method: "POST", headers: w.bound("POST", "/v1/broadcasters/payout"), body: "" });
         expect(res.status).toBe(400);
         const [b] = await db.select().from(broadcasters).where(eq(broadcasters.address, w.address));
         expect(b!.claimableUsd).toBe(1);

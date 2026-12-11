@@ -10,10 +10,11 @@ describe("broadcaster routes", () => {
 
     it("no longer accepts client-reported attributions", async () => {
         const w = testWallet();
+        const attribution = { broadcasterAddress: w.address, market: "SOL", side: "buy", notionalUsdc: 1e9 };
         const res = await app.request("/v1/broadcasters/attribution", {
             method: "POST",
-            headers: w.bound("POST", "/v1/broadcasters/attribution"),
-            body: JSON.stringify({ broadcasterAddress: w.address, market: "SOL", side: "buy", notionalUsdc: 1e9 }),
+            headers: w.bound("POST", "/v1/broadcasters/attribution", Date.now(), JSON.stringify(attribution)),
+            body: JSON.stringify(attribution),
         });
         expect(res.status).toBe(404);
     });

@@ -22,8 +22,10 @@ import { fetchJson, HttpError, sleep } from "../intel/http.js";
 import type { RawTraderState } from "../intel/phoenix-api.js";
 import { logger } from "../logger.js";
 import { toNumber } from "../phoenix/amount.js";
+import { phoenixLimiter } from "../phoenix/limiter.js";
 import { buildMarketOrder } from "../phoenix/order-builder.js";
 import { closePosition } from "../phoenix/order-service.js";
+import { assertSafePhoenixTransaction } from "../phoenix/tx-guard.js";
 import { privySigner } from "../privy/privy-signer.js";
 import type { BrokerResult, ChainAccount, ChainPosition, LiveBroker, TxStatus } from "./engine.js";
 
@@ -46,6 +48,8 @@ export interface LiveBrokerDeps {
     traderState: (owner: string) => Promise<RawTraderState | null>;
     /** Build the order transaction. Throws before anything is signed. */
     build: typeof buildMarketOrder;
+    /** The signing guard; throws when the transaction is not a plain Phoenix order for the owner. */
+    guard: (tx: VersionedTransaction, owner: string) => void;
     /** Sign with the owner's Privy wallet and broadcast; the signature. */
     signAndSend: (privyWalletId: string, tx: VersionedTransaction) => Promise<string>;
     close: typeof closePosition;
@@ -63,7 +67,10 @@ const connection = () => (rpc ??= new Connection(config.SOLANA_RPC_URL, "confirm
 const defaultDeps = (): LiveBrokerDeps => ({
     traderState: async (owner) => {
         try {
-            const state = await fetchJson<RawTraderState>(`${config.PHOENIX_API_URL}/trader/${owner}/state`, { timeoutMs: 15_000, retries: 2 });
+            // Through the shared Phoenix limiter, so indexer traffic can't starve it.
+            const state = await phoenixLimiter.run("position", () =>
+                fetchJson<RawTraderState>(`${config.PHOENIX_API_URL}/trader/${owner}/state`, { timeoutMs: 15_000, retries: 2 })
+            );
             return state?.traders && state.traders.length > 0 ? state : null;
         } catch (err) {
             if (err instanceof HttpError && err.status === 404) return null;
@@ -71,6 +78,7 @@ const defaultDeps = (): LiveBrokerDeps => ({
         }
     },
     build: buildMarketOrder,
+    guard: (tx, owner) => assertSafePhoenixTransaction(tx, owner),
     signAndSend: (privyWalletId, tx) => privySigner.signAndSendTransaction(privyWalletId, tx),
     close: closePosition,
     signatureStatus: async (signature) => {
@@ -153,6 +161,9 @@ export class PhoenixLiveBroker implements LiveBroker {
                 // Rider sets no target: stop only.
                 takeProfitPrice: p.takeProfitPrice === null ? undefined : roundPrice(p.takeProfitPrice),
             }));
+            // Same signing guard as the order service: only Phoenix, Flight and
+            // ComputeBudget, the owner as sole signer and fee payer.
+            this.deps.guard(tx, p.owner);
         } catch (err) {
             const error = err instanceof Error ? err.message : String(err);
             log.warn({ clientId: p.clientId, symbol: p.symbol, error }, "agent order build failed; nothing sent");
