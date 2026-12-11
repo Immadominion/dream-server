@@ -148,6 +148,8 @@ export interface RequestOpts {
     background?: boolean;
 }
 
+const coolDownPhoenix = (ms: number) => phoenixLimiter.coolDown(ms);
+
 function priorityOf(opts: RequestOpts): PhoenixPriority {
     return opts.background ? "indexer" : "intel";
 }
@@ -179,7 +181,7 @@ export class PhoenixPublicClient implements PhoenixApi {
 
     private get<T>(path: string, ttlMs: number, opts: RequestOpts = {}): Promise<T> {
         return this.cache.get(path, ttlMs, () =>
-            this.gate.run(() => fetchJson<T>(`${this.baseUrl}${path}`, { timeoutMs: 30_000, retries: 4 }), opts)
+            this.gate.run(() => fetchJson<T>(`${this.baseUrl}${path}`, { timeoutMs: 30_000, retries: 4, onRateLimited: coolDownPhoenix }), opts)
         );
     }
 
@@ -239,6 +241,7 @@ export class PhoenixPublicClient implements PhoenixApi {
                             fetchJson(`${this.baseUrl}/trader/${authority}/trades-history?${qs}`, {
                                 timeoutMs: 30_000,
                                 retries: 4,
+                                onRateLimited: coolDownPhoenix,
                             }),
                         opts
                     );

@@ -30,6 +30,14 @@ export class PriorityGate {
         private readonly minIntervalMs = 250
     ) {}
 
+    /**
+     * The upstream answered 429: hold every new start until `ms` has passed,
+     * so the whole process backs off together instead of hammering it.
+     */
+    coolDown(ms: number): void {
+        this.nextStartAt = Math.max(this.nextStartAt, Date.now() + Math.min(Math.max(ms, 0), 10_000));
+    }
+
     /** Tasks waiting for a slot, per priority (for tests and diagnostics). */
     get waiting(): number[] {
         return this.queues.map((q) => q.length);
@@ -43,12 +51,11 @@ export class PriorityGate {
             this.active += 1;
         }
         try {
-            if (this.minIntervalMs > 0) {
-                const now = Date.now();
-                const startAt = Math.max(now, this.nextStartAt);
-                this.nextStartAt = startAt + this.minIntervalMs;
-                if (startAt > now) await sleep(startAt - now);
-            }
+            // Spaced starts, and none during a 429 cool-down.
+            const now = Date.now();
+            const startAt = Math.max(now, this.nextStartAt);
+            this.nextStartAt = startAt + this.minIntervalMs;
+            if (startAt > now) await sleep(startAt - now);
             return await task();
         } finally {
             const next = this.queues.find((q) => q.length > 0)?.shift();

@@ -69,7 +69,7 @@ const defaultDeps = (): LiveBrokerDeps => ({
         try {
             // Through the shared Phoenix limiter, so indexer traffic can't starve it.
             const state = await phoenixLimiter.run("position", () =>
-                fetchJson<RawTraderState>(`${config.PHOENIX_API_URL}/trader/${owner}/state`, { timeoutMs: 15_000, retries: 2 })
+                fetchJson<RawTraderState>(`${config.PHOENIX_API_URL}/trader/${owner}/state`, { timeoutMs: 15_000, retries: 2, onRateLimited: (ms) => phoenixLimiter.coolDown(ms) })
             );
             return state?.traders && state.traders.length > 0 ? state : null;
         } catch (err) {

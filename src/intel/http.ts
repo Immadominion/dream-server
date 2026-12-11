@@ -124,6 +124,14 @@ export interface FetchJsonOptions {
     retries?: number;
     /** Hook so tests and callers can count upstream calls. */
     onAttempt?: () => void;
+    /** Called on a 429 with the wait the upstream asked for (ms). */
+    onRateLimited?: (waitMs: number) => void;
+}
+
+/** The wait a 429 asks for: its retry-after (seconds), else a backoff. */
+export function retryAfterMs(res: Response, attempt = 0): number {
+    const retryAfter = Number(res.headers.get("retry-after"));
+    return Number.isFinite(retryAfter) && retryAfter > 0 ? Math.min(retryAfter * 1000, 10_000) : 500 * 2 ** attempt;
 }
 
 /** fetch → JSON with a timeout, and exponential backoff on 429 and 5xx. */
@@ -149,12 +157,9 @@ export async function fetchJson<T>(url: string, opts: FetchJsonOptions = {}): Pr
             const err = new HttpError(res.status, redactUrl(url), text.slice(0, 300));
             if (res.status !== 429 && res.status < 500) throw err;
             lastError = err;
-            const retryAfter = Number(res.headers.get("retry-after"));
-            await sleep(
-                Number.isFinite(retryAfter) && retryAfter > 0
-                    ? Math.min(retryAfter * 1000, 10_000)
-                    : 500 * 2 ** attempt
-            );
+            const wait = retryAfterMs(res, attempt);
+            if (res.status === 429) opts.onRateLimited?.(wait);
+            await sleep(wait);
         } catch (err) {
             if (err instanceof HttpError && err.status !== 429 && err.status < 500) throw err;
             lastError = err;

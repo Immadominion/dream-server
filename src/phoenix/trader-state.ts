@@ -19,6 +19,7 @@
  */
 
 import config from "../config.js";
+import { retryAfterMs } from "../intel/http.js";
 import { logger } from "../logger.js";
 import { toNumber } from "./amount.js";
 import { phoenixLimiter, type PhoenixPriority } from "./limiter.js";
@@ -110,6 +111,7 @@ export async function fetchTraderPositions(
                 signal: AbortSignal.timeout(opts.timeoutMs ?? 15_000),
             });
             if (!res.ok) {
+                if (res.status === 429) phoenixLimiter.coolDown(retryAfterMs(res));
                 log.warn({ authority, status: res.status }, "trader state fetch failed — skipping");
                 return null;
             }
