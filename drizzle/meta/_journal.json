@@ -50,6 +50,13 @@
       "when": 1796991550078,
       "tag": "0006_agents_nullable_bracket",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797025540134,
+      "tag": "0008_agents_live_tracking",
+      "breakpoints": true
     }
   ]
 }

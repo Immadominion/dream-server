@@ -28,7 +28,8 @@ export const rosterService = new RosterService(agentStore, config.AGENT_BACKTEST
 export const agentEngine = new AgentEngine({
     store: agentStore,
     market: agentMarketData,
-    live: config.AGENT_LIVE_ENABLED ? new PhoenixLiveBroker(phoenixApi) : null,
+    // Reads the owner's Phoenix account fresh, never through phoenixApi's 60 s cache.
+    live: config.AGENT_LIVE_ENABLED ? new PhoenixLiveBroker() : null,
     builderFeeBps: config.AGENT_BUILDER_FEE_BPS,
     engineEnabled: config.AGENT_ENGINE_ENABLED,
     // Practice first (Revision 1): the same gate the roster shows.
@@ -46,14 +47,28 @@ export const agentEngine = new AgentEngine({
 });
 
 
-/** Singleton loop in the pattern of CopyOrchestrator. */
+/** What the runner needs from the engine. */
+export interface RunnerEngine {
+    tick(): Promise<{ agents: number; errors: number }>;
+    ensureHouseAgents(): Promise<void>;
+}
+
+/**
+ * Singleton loop in the pattern of CopyOrchestrator. Ticks never overlap in
+ * one process; start() is idempotent; stop() resolves once any tick in
+ * progress has finished, and a stopped runner starts no new tick.
+ */
 export class AgentRunner {
     private static instance: AgentRunner | null = null;
     private interval: NodeJS.Timeout | null = null;
-    private ticking = false;
     private kickTimer: NodeJS.Timeout | null = null;
+    /** The tick in progress. */
+    private current: Promise<void> | null = null;
+    private starting: Promise<void> | null = null;
+    /** Bumped by stop(), so a start() still setting up backs out. */
+    private generation = 0;
 
-    private constructor(private readonly engine: AgentEngine) {}
+    constructor(private readonly engine: RunnerEngine) {}
 
     static getInstance(): AgentRunner {
         AgentRunner.instance ??= new AgentRunner(agentEngine);
@@ -64,19 +79,31 @@ export class AgentRunner {
         return this.interval !== null;
     }
 
-    async start(intervalMs = config.AGENT_TICK_INTERVAL_MS): Promise<void> {
-        if (this.interval) return;
-        await this.engine.ensureHouseAgents();
-        this.interval = setInterval(() => void this.tickNow(), intervalMs);
-        log.info({ intervalMs, live: config.AGENT_LIVE_ENABLED, builderFeeBps: config.AGENT_BUILDER_FEE_BPS }, "agent runner started");
-        void this.tickNow();
+    start(intervalMs = config.AGENT_TICK_INTERVAL_MS): Promise<void> {
+        if (this.interval) return Promise.resolve();
+        if (this.starting) return this.starting;
+        const generation = this.generation;
+        this.starting = (async () => {
+            await this.engine.ensureHouseAgents();
+            if (generation !== this.generation || this.interval) return;
+            this.interval = setInterval(() => void this.tickNow(), intervalMs);
+            log.info({ intervalMs, live: config.AGENT_LIVE_ENABLED, builderFeeBps: config.AGENT_BUILDER_FEE_BPS }, "agent runner started");
+            void this.tickNow();
+        })().finally(() => {
+            this.starting = null;
+        });
+        return this.starting;
     }
 
-    stop(): void {
+    /** Stop ticking; resolves after the tick in progress (if any) has finished. */
+    async stop(): Promise<void> {
+        this.generation += 1;
         if (this.interval) clearInterval(this.interval);
         if (this.kickTimer) clearTimeout(this.kickTimer);
         this.interval = null;
         this.kickTimer = null;
+        await this.starting?.catch(() => undefined);
+        await this.current;
         log.info("agent runner stopped");
     }
 
@@ -90,21 +117,24 @@ export class AgentRunner {
         this.kickTimer.unref?.();
     }
 
-    /** One tick; skipped while the previous one is still running. */
-    async tickNow(): Promise<void> {
-        if (this.ticking) return;
-        this.ticking = true;
+    /** One tick while running; joins the tick in progress instead of starting a second. */
+    tickNow(): Promise<void> {
+        if (this.current) return this.current;
+        if (!this.interval) return Promise.resolve();
         const started = Date.now();
-        try {
-            const r = await this.engine.tick();
-            const line = { ...r, ms: Date.now() - started, coingeckoCalls: coingecko.calls };
-            if (r.errors > 0) log.warn(line, "agent tick done with errors");
-            else log.info(line, "agent tick done");
-        } catch (err) {
-            log.error({ err: err instanceof Error ? err.stack : String(err) }, "agent tick failed");
-        } finally {
-            this.ticking = false;
-        }
+        this.current = (async () => {
+            try {
+                const r = await this.engine.tick();
+                const line = { ...r, ms: Date.now() - started, coingeckoCalls: coingecko.calls };
+                if (r.errors > 0) log.warn(line, "agent tick done with errors");
+                else log.info(line, "agent tick done");
+            } catch (err) {
+                log.error({ err: err instanceof Error ? err.stack : String(err) }, "agent tick failed");
+            }
+        })().finally(() => {
+            this.current = null;
+        });
+        return this.current;
     }
 }
 
@@ -118,6 +148,7 @@ export async function startAgents(): Promise<void> {
     await AgentRunner.getInstance().start();
 }
 
-export function stopAgents(): void {
-    AgentRunner.getInstance().stop();
+/** Resolves once the tick in progress (if any) has finished. */
+export function stopAgents(): Promise<void> {
+    return AgentRunner.getInstance().stop();
 }

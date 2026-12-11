@@ -122,6 +122,7 @@ export const LIMITS = {
     cooldownAfterStopMs: 2 * HOUR_MS,
     proposalTtlMs: 10 * 60_000,
     minBudgetUsd: 10,
+    maxBudgetUsd: 10_000,
     maxActiveAgents: 5,
     keepFinishedMs: 7 * DAY_MS,
 } as const;
