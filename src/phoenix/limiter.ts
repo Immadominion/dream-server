@@ -10,8 +10,10 @@
  *   intel    — user-facing reads (intel routes, agents' market data)
  *   indexer  — background trader indexing
  *
- * Four requests in flight at most, at most four starts a second (the rate
- * the intel client already ran at). Per process, like the rate limiter.
+ * Four requests in flight at most, at most four starts a second. Indexer
+ * requests go one at a time, a second apart: at full speed the indexer alone
+ * drew 429s that blocked the copy engine for two minutes per cycle. A 429
+ * holds every start for its retry-after. Per process, like the rate limiter.
  */
 
 import { sleep } from "../intel/http.js";
@@ -24,10 +26,13 @@ export class PriorityGate {
     private active = 0;
     private nextStartAt = 0;
     private readonly queues: Array<Array<() => void>> = [[], [], [], []];
+    private backgroundChain: Promise<unknown> = Promise.resolve();
 
     constructor(
         private readonly limit = 4,
-        private readonly minIntervalMs = 250
+        private readonly minIntervalMs = 250,
+        /** Indexer requests run one at a time, this far apart (0 = no limit). */
+        private readonly backgroundGapMs = 0
     ) {}
 
     /**
@@ -43,7 +48,17 @@ export class PriorityGate {
         return this.queues.map((q) => q.length);
     }
 
-    async run<T>(priority: PhoenixPriority, task: () => Promise<T>): Promise<T> {
+    run<T>(priority: PhoenixPriority, task: () => Promise<T>): Promise<T> {
+        if (priority !== "indexer" || this.backgroundGapMs <= 0) return this.runNow(priority, task);
+        // Background work takes one slot at most, spaced, so the copy engine
+        // and users keep most of Phoenix's budget (it 429s otherwise).
+        const turn = this.backgroundChain.then(() => this.runNow(priority, task));
+        const gap = () => sleep(this.backgroundGapMs);
+        this.backgroundChain = turn.then(gap, gap);
+        return turn;
+    }
+
+    private async runNow<T>(priority: PhoenixPriority, task: () => Promise<T>): Promise<T> {
         if (this.active >= this.limit) {
             // Wait for a finishing task to hand its slot over (active unchanged).
             await new Promise<void>((resolve) => this.queues[RANK[priority]]!.push(resolve));
@@ -66,4 +81,4 @@ export class PriorityGate {
 }
 
 /** The process-wide Phoenix limiter. */
-export const phoenixLimiter = new PriorityGate(4, 250);
+export const phoenixLimiter = new PriorityGate(4, 250, 1_000);
