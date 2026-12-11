@@ -105,6 +105,53 @@ const envSchema = z.object({
     // "<client>, <edge>" with a per-connection edge IP, so the client is the
     // 2nd entry from the right. Used to key rate limits.
     TRUSTED_PROXY_HOPS: z.coerce.number().int().min(0).max(5).default(2),
+
+    // ── Smart Copy intel (CoinGecko Long Tail) ──────────────────────────
+    // CoinGecko Pro key (Analyst plan). Sent as `x-cg-pro-api-key`; never
+    // leaves the server. Empty disables every CoinGecko-backed field.
+    COINGECKO_PRO_API_KEY: z.string().default(""),
+    COINGECKO_API_URL: z.string().url().default("https://pro-api.coingecko.com/api/v3"),
+    // Helius key for the chain trader indexer (getTransactionsForAddress).
+    // Empty disables on-chain discovery; broadcasters are still indexed.
+    HELIUS_API_KEY: z.string().default(""),
+    // Anthropic key for the plain-English `read` lines. Empty → template
+    // sentences built from the same numbers.
+    ANTHROPIC_API_KEY: z.string().default(""),
+    INTEL_READ_MODEL: z.string().default("claude-haiku-5-5"),
+    // Background trader indexer. Always off under NODE_ENV=test.
+    INTEL_INDEXER_ENABLED: z
+        .enum(["true", "false"])
+        .default("true")
+        .transform((v) => v === "true"),
+    INTEL_INDEXER_INTERVAL_MS: z.coerce.number().int().min(30_000).default(300_000),
+    // Markets scanned per cycle (highest 24h volume first, then rotating).
+    INTEL_INDEXER_MARKETS_PER_CYCLE: z.coerce.number().int().min(1).max(200).default(12),
+    // Pages of 100 transactions read per market per cycle (newest first).
+    INTEL_INDEXER_PAGES_PER_MARKET: z.coerce.number().int().min(1).max(20).default(3),
+    // Traders whose Phoenix record is refreshed per cycle.
+    INTEL_ENRICH_PER_CYCLE: z.coerce.number().int().min(1).max(500).default(40),
+    // A trader's Phoenix record is considered fresh for this long.
+    INTEL_ENRICH_TTL_MS: z.coerce.number().int().min(60_000).default(900_000),
+    // ── Dream Agents (rule-based traders, docs/AGENTS.md) ───────────────
+    // The agent runner loop. Off by default; routes are mounted either way
+    // (roster, lists and events work), but new agents are refused while off.
+    AGENT_ENGINE_ENABLED: z
+        .enum(["true", "false"])
+        .default("false")
+        .transform((v) => v === "true"),
+    // Live agents place real Phoenix orders through the Privy server signer.
+    // Nothing live is ever sent unless this is "true".
+    AGENT_LIVE_ENABLED: z
+        .enum(["true", "false"])
+        .default("false")
+        .transform((v) => v === "true"),
+    // Dream's Flight builder fee in bps, charged on every agent fill. Phoenix
+    // sets it per builder at Flight registration; 0 until the real value is
+    // confirmed, so practice P&L never carries a guessed fee.
+    AGENT_BUILDER_FEE_BPS: z.coerce.number().min(0).max(100).default(0),
+    AGENT_TICK_INTERVAL_MS: z.coerce.number().int().min(5_000).default(60_000),
+    // Backtest file the roster reads until the house agents have 7 days.
+    AGENT_BACKTEST_PATH: z.string().default("data/agents-backtest.json"),
 });
 
 const parsed = envSchema.safeParse(process.env);
@@ -169,6 +216,24 @@ if (parsed.data.NODE_ENV === "production") {
     }
     if (parsed.data.ADMIN_API_TOKEN && parsed.data.ADMIN_API_TOKEN.length < 32) {
         errors.push("ADMIN_API_TOKEN must be ≥32 random chars when set");
+    }
+    if (!parsed.data.COINGECKO_PRO_API_KEY) {
+        warnings.push("COINGECKO_PRO_API_KEY unset — /v1/intel market and spot data are unavailable");
+    }
+    if (parsed.data.INTEL_INDEXER_ENABLED && !parsed.data.HELIUS_API_KEY) {
+        warnings.push("HELIUS_API_KEY unset — the trader indexer only covers Dream broadcasters");
+    }
+    if (!parsed.data.ANTHROPIC_API_KEY) {
+        warnings.push("ANTHROPIC_API_KEY unset — intel `read` lines use the template fallback");
+    }
+    if (
+        parsed.data.AGENT_LIVE_ENABLED &&
+        (!parsed.data.PRIVY_APP_ID || !parsed.data.PRIVY_APP_SECRET || !parsed.data.PRIVY_AUTHORIZATION_KEY)
+    ) {
+        errors.push("AGENT_LIVE_ENABLED needs PRIVY_APP_ID, PRIVY_APP_SECRET and PRIVY_AUTHORIZATION_KEY to sign agent orders");
+    }
+    if (parsed.data.AGENT_LIVE_ENABLED && !parsed.data.FLIGHT_BUILDER_AUTHORITY) {
+        warnings.push("FLIGHT_BUILDER_AUTHORITY unset — live agent orders will not carry Dream's builder fee");
     }
     if (!parsed.data.DREAM_DBC_CONFIG) {
         warnings.push("DREAM_DBC_CONFIG unset — dream coin launches are disabled");

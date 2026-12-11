@@ -20,10 +20,12 @@ const log = logger.child({ module: "phoenix-trader-state" });
 interface RawPosition {
     symbol?: string;
     positionSize?: unknown;
+    positionValue?: unknown;
     entryPrice?: unknown;
 }
 
 interface RawTraderView {
+    portfolioValue?: unknown;
     positions?: RawPosition[];
 }
 
@@ -44,6 +46,7 @@ export async function fetchLeaderPositions(authority: string): Promise<LeaderPos
 
         const positions: LeaderPosition[] = [];
         for (const trader of traders) {
+            const equity = toNumber(trader.portfolioValue);
             for (const raw of trader.positions ?? []) {
                 const signedSize = toNumber(raw.positionSize);
                 const size = Math.abs(signedSize);
@@ -53,6 +56,7 @@ export async function fetchLeaderPositions(authority: string): Promise<LeaderPos
                     side: signedSize >= 0 ? "long" : "short",
                     size,
                     entryPrice: toNumber(raw.entryPrice),
+                    leverage: equity > 0 ? Math.round((Math.abs(toNumber(raw.positionValue)) / equity) * 10) / 10 : null,
                 });
             }
         }

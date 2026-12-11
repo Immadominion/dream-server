@@ -1,0 +1,159 @@
+{
+ "name": "GMX Perpetuals V2 (Solana)",
+ "tickers": [
+  {
+   "symbol": "BTC/USD[USDC-USDC]",
+   "base": "BTC",
+   "target": "USD",
+   "coin_id": "bitcoin",
+   "contract_type": "perpetual",
+   "last": 47366.675,
+   "index": 47366.675,
+   "index_basis_percentage": 0,
+   "funding_rate": 0.001634,
+   "open_interest_usd": 956693.1262352096,
+   "h24_volume": 54.69789683185556,
+   "h24_percentage_change": -5.314,
+   "converted_volume": {
+    "usd": "2592285.886130182"
+   },
+   "converted_last": {
+    "usd": "47392.78905181704"
+   },
+   "last_traded": 1796935539,
+   "expired_at": null
+  },
+  {
+   "symbol": "BTC/USD[WBTC-USDC]",
+   "base": "BTC",
+   "target": "USD",
+   "coin_id": "bitcoin",
+   "contract_type": "perpetual",
+   "last": 47366.675,
+   "index": 47366.675,
+   "index_basis_percentage": 0,
+   "funding_rate": -0.008562,
+   "open_interest_usd": 5578.569388963913,
+   "h24_volume": 0.21199241263837162,
+   "h24_percentage_change": -5.355,
+   "converted_volume": {
+    "usd": "10046.9116927561"
+   },
+   "converted_last": {
+    "usd": "47392.78905181704"
+   },
+   "last_traded": 1796935539,
+   "expired_at": null
+  },
+  {
+   "symbol": "BTC/USD[WBTC-WBTC]",
+   "base": "BTC",
+   "target": "USD",
+   "coin_id": "bitcoin",
+   "contract_type": "perpetual",
+   "last": 47366.675,
+   "index": 47366.675,
+   "index_basis_percentage": 0,
+   "funding_rate": -0.005364,
+   "open_interest_usd": 2.0868287124586002,
+   "h24_volume": 2.0338693817963786e-06,
+   "h24_percentage_change": -1.353,
+   "converted_volume": {
+    "usd": "0.09639074257042532"
+   },
+   "converted_last": {
+    "usd": "47392.78905181704"
+   },
+   "last_traded": 1796935539,
+   "expired_at": null
+  },
+  {
+   "symbol": "BTC/USD[WSOL-USDC]",
+   "base": "BTC",
+   "target": "USD",
+   "coin_id": "bitcoin",
+   "contract_type": "perpetual",
+   "last": 47375.245,
+   "index": 47375.245,
+   "index_basis_percentage": 0,
+   "funding_rate": 0.007643,
+   "open_interest_usd": 2.0551221467967675,
+   "h24_volume": 4.220974477282387e-06,
+   "h24_percentage_change": -5.297,
+   "converted_volume": {
+    "usd": "0.2000799466894211"
+   },
+   "converted_last": {
+    "usd": "47401.36377660349"
+   },
+   "last_traded": 1796935539,
+   "expired_at": null
+  },
+  {
+   "symbol": "SOL/USD[USDC-USDC]",
+   "base": "SOL",
+   "target": "USD",
+   "coin_id": "solana",
+   "contract_type": "perpetual",
+   "last": 58.994,
+   "index": 58.994135,
+   "index_basis_percentage": 0,
+   "funding_rate": 0.002399,
+   "open_interest_usd": 936872.6521959171,
+   "h24_volume": 55681.35061829995,
+   "h24_percentage_change": -4.2,
+   "converted_volume": {
+    "usd": "3286684.121656459"
+   },
+   "converted_last": {
+    "usd": "59.02665946785196"
+   },
+   "last_traded": 1796935539,
+   "expired_at": null
+  },
+  {
+   "symbol": "SOL/USD[WSOL-USDC]",
+   "base": "SOL",
+   "target": "USD",
+   "coin_id": "solana",
+   "contract_type": "perpetual",
+   "last": 58.993,
+   "index": 58.992695,
+   "index_basis_percentage": 0,
+   "funding_rate": -0.000633,
+   "open_interest_usd": 58869.595710249625,
+   "h24_volume": 1381.3882181627637,
+   "h24_percentage_change": -4.192,
+   "converted_volume": {
+    "usd": "81536.74165068289"
+   },
+   "converted_last": {
+    "usd": "59.02521867395551"
+   },
+   "last_traded": 1796935539,
+   "expired_at": null
+  },
+  {
+   "symbol": "SOL/USD[WSOL-WSOL]",
+   "base": "SOL",
+   "target": "USD",
+   "coin_id": "solana",
+   "contract_type": "perpetual",
+   "last": 58.993,
+   "index": 58.99266,
+   "index_basis_percentage": 0,
+   "funding_rate": 0.008562,
+   "open_interest_usd": 183.09284982322774,
+   "h24_volume": 0.0010193504581756442,
+   "h24_percentage_change": -4.199,
+   "converted_volume": {
+    "usd": "0.06016734800227864"
+   },
+   "converted_last": {
+    "usd": "59.02518365465943"
+   },
+   "last_traded": 1796935539,
+   "expired_at": null
+  }
+ ]
+}

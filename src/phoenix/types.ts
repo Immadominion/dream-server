@@ -9,6 +9,12 @@ export interface LeaderPosition {
     side: "long" | "short";
     size: number;
     entryPrice: number;
+    /**
+     * Effective leverage: |position value| / equity of the subaccount that
+     * holds it (isolated positions sit alone in their own subaccount).
+     * Optional so snapshots stored before it existed still parse.
+     */
+    leverage?: number | null;
 }
 
 /** Copy settings persisted per subscription. */

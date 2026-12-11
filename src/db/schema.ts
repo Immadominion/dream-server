@@ -409,3 +409,184 @@ export const dreamCoinLaunches = pgTable(
 );
 
 export type DreamCoinLaunchRow = typeof dreamCoinLaunches.$inferSelect;
+
+// ═══════════════════════════════════════════════════════════════
+// Smart Copy intel (CoinGecko Long Tail)
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * One row per wallet the trader indexer knows: Phoenix order signers found on
+ * chain, plus Dream broadcasters. `activity` holds the on-chain counts,
+ * `profile` the last Phoenix enrichment (scores, positions), so the list
+ * survives restarts. Rebuildable: dropping the table only costs a re-scan.
+ */
+export const intelTraders = pgTable(
+    "intel_traders",
+    {
+        address: text("address").primaryKey(),
+        /** chain | broadcaster */
+        source: text("source").notNull(),
+        label: text("label"),
+        activity: jsonb("activity"),
+        profile: jsonb("profile"),
+        /** person | bot | unknown */
+        kind: text("kind").notNull().default("unknown"),
+        kindReasons: jsonb("kind_reasons").notNull().default(sql`'[]'::jsonb`),
+        /** Signer with no Phoenix trader account (session key, relayer, …). */
+        notTrader: boolean("not_trader").notNull().default(false),
+        /** Holds a verified Seeker Genesis Token (checked daily). */
+        seeker: boolean("seeker").notNull().default(false),
+        seekerCheckedAt: timestamp("seeker_checked_at", { withTimezone: true }),
+        enrichedAt: timestamp("enriched_at", { withTimezone: true }),
+        updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index("intel_traders_kind_idx").on(t.kind)]
+);
+
+export type IntelTraderRow = typeof intelTraders.$inferSelect;
+
+/** Indexer bookkeeping: per-market slot cursors and the sample size. */
+export const intelIndexState = pgTable("intel_index_state", {
+    id: text("id").primaryKey(),
+    sampledOrderTxs: bigint("sampled_order_txs", { mode: "number" }).notNull().default(0),
+    cursors: jsonb("cursors").notNull().default(sql`'{}'::jsonb`),
+    rotation: integer("rotation").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+// ═══════════════════════════════════════════════════════════════
+// Dream Agents (dream-longtail/docs/AGENTS.md)
+// ═══════════════════════════════════════════════════════════════
+
+/**
+ * One row per hired agent. Rule agents (trend, reversion, scout, carry) are
+ * driven by the AgentRunner; `is_house` rows are Dream's own always-on
+ * practice agents whose results become the roster record.
+ */
+export const agents = pgTable(
+    "agents",
+    {
+        id: text("id").primaryKey(),
+        /** Owner wallet (walletAuth address); "house" for house agents. */
+        ownerWallet: text("owner_wallet").notNull(),
+        /** trend | reversion | scout | carry */
+        kind: text("kind").notNull(),
+        name: text("name").notNull(),
+        /** live | practice */
+        mode: text("mode").notNull(),
+        /** running | paused | stopped | ended */
+        status: text("status").notNull().default("running"),
+        /** user | daily_loss | no_credits | error, while paused. */
+        pausedReason: text("paused_reason"),
+        risk: integer("risk").notNull(),
+        budgetUsd: doublePrecision("budget_usd").notNull(),
+        /** 1d | 3d | 7d | open */
+        runFor: text("run_for").notNull(),
+        endsAt: timestamp("ends_at", { withTimezone: true }),
+        confirmTrades: boolean("confirm_trades").notNull().default(false),
+        isHouse: boolean("is_house").notNull().default(false),
+        /** Last evaluated closed 1h candle start (ms) per market: { SOL: 1796… }. */
+        evalState: jsonb("eval_state").notNull().default(sql`'{}'::jsonb`),
+        /** A daily-loss pause lifts at this time (next 00:00 UTC). */
+        pausedUntil: timestamp("paused_until", { withTimezone: true }),
+        /** UTC day (YYYY-MM-DD) the last daily summary covered up to. */
+        lastSummaryDay: text("last_summary_day"),
+        /** When the agent was stopped or ended. */
+        finishedAt: timestamp("finished_at", { withTimezone: true }),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+        updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [
+        index("agents_owner_idx").on(t.ownerWallet, t.createdAt),
+        index("agents_status_idx").on(t.status),
+        uniqueIndex("agents_house_kind_uq").on(t.kind).where(sql`${t.isHouse}`),
+    ]
+);
+
+export type AgentRow = typeof agents.$inferSelect;
+export type NewAgentRow = typeof agents.$inferInsert;
+
+/** The agent's feed: what it did and why, newest first in the API. */
+export const agentEvents = pgTable(
+    "agent_events",
+    {
+        id: text("id").primaryKey(),
+        agentId: text("agent_id")
+            .notNull()
+            .references(() => agents.id, { onDelete: "cascade" }),
+        /** started | opened | closed | skipped | proposal | … (see AgentEvent). */
+        type: text("type").notNull(),
+        text: text("text").notNull(),
+        data: jsonb("data").notNull().default(sql`'{}'::jsonb`),
+        createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    },
+    (t) => [index("agent_events_agent_created_idx").on(t.agentId, t.createdAt)]
+);
+
+export type AgentEventRow = typeof agentEvents.$inferSelect;
+
+/**
+ * Every position an agent opened, practice or live. Practice fills and exits
+ * are simulated at Phoenix mark prices; live rows mirror an isolated Phoenix
+ * position (opened with an on-chain stop and take profit).
+ */
+export const agentPositions = pgTable(
+    "agent_positions",
+    {
+        id: text("id").primaryKey(),
+        agentId: text("agent_id")
+            .notNull()
+            .references(() => agents.id, { onDelete: "cascade" }),
+        mode: text("mode").notNull(),
+        symbol: text("symbol").notNull(),
+        /** long | short */
+        side: text("side").notNull(),
+        /** open | closed */
+        status: text("status").notNull().default("open"),
+        /** Notional at entry (collateral × leverage). */
+        sizeUsd: doublePrecision("size_usd").notNull(),
+        /** Base units (sizeUsd / entry price). */
+        quantity: doublePrecision("quantity").notNull(),
+        collateralUsd: doublePrecision("collateral_usd").notNull(),
+        leverage: doublePrecision("leverage").notNull(),
+        entryPrice: doublePrecision("entry_price").notNull(),
+        stopPrice: doublePrecision("stop_price").notNull(),
+        /** Null when the agent sets no target (Rider). */
+        takeProfitPrice: doublePrecision("take_profit_price"),
+        /** Time stop; null when the agent has none (Rider). */
+        holdUntil: timestamp("hold_until", { withTimezone: true }),
+        openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+        /** Latest mark seen by the runner, and when. */
+        lastMark: doublePrecision("last_mark"),
+        lastMarkAt: timestamp("last_mark_at", { withTimezone: true }),
+        /** Lowest / highest mark seen while open (practice exit checks). */
+        lowSeen: doublePrecision("low_seen"),
+        highSeen: doublePrecision("high_seen"),
+        /**
+         * Net P&L the position carried into the current UTC day (taken at the
+         * first tick after 00:00 UTC), so today's P&L = now − this.
+         */
+        dayStartPnlUsd: doublePrecision("day_start_pnl_usd"),
+        dayStartAt: timestamp("day_start_at", { withTimezone: true }),
+        /** Taker + builder fees paid so far. */
+        feesUsd: doublePrecision("fees_usd").notNull().default(0),
+        /** Funding received (+) or paid (−) so far. */
+        fundingUsd: doublePrecision("funding_usd").notNull().default(0),
+        lastFundingAt: timestamp("last_funding_at", { withTimezone: true }),
+        exitPrice: doublePrecision("exit_price"),
+        closedAt: timestamp("closed_at", { withTimezone: true }),
+        /** take_profit | stop | time | user | run_ended */
+        closeReason: text("close_reason"),
+        /** Realized P&L net of fees and funding (set on close). */
+        pnlUsd: doublePrecision("pnl_usd"),
+        openTx: text("open_tx"),
+        closeTx: text("close_tx"),
+    },
+    (t) => [
+        index("agent_positions_agent_status_idx").on(t.agentId, t.status),
+        index("agent_positions_agent_opened_idx").on(t.agentId, t.openedAt),
+    ]
+);
+
+export type AgentPositionRow = typeof agentPositions.$inferSelect;
+export type NewAgentPositionRow = typeof agentPositions.$inferInsert;

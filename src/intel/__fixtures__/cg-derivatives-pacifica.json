@@ -1,0 +1,49 @@
+{
+ "name": "Pacifica",
+ "tickers": [
+  {
+   "symbol": "BTC-PERP_USDC",
+   "base": "BTC",
+   "target": "USDC",
+   "coin_id": "bitcoin",
+   "contract_type": "perpetual",
+   "last": 47402.954,
+   "index": 47414.41714,
+   "index_basis_percentage": 0.024,
+   "funding_rate": 0,
+   "open_interest_usd": 9742525.67832929,
+   "h24_volume": 6852.887526133466,
+   "h24_percentage_change": -5.19,
+   "converted_volume": {
+    "usd": "324668118.4335413"
+   },
+   "converted_last": {
+    "usd": "47376.8345380572"
+   },
+   "last_traded": 1796935539,
+   "expired_at": null
+  },
+  {
+   "symbol": "SOL-PERP_USDC",
+   "base": "SOL",
+   "target": "USDC",
+   "coin_id": "solana",
+   "contract_type": "perpetual",
+   "last": 59.01,
+   "index": 59.040056,
+   "index_basis_percentage": 0.051,
+   "funding_rate": 0.001,
+   "open_interest_usd": 4933468.7271942,
+   "h24_volume": 345323.1078190137,
+   "h24_percentage_change": -4.2,
+   "converted_volume": {
+    "usd": "20366288.31200454"
+   },
+   "converted_last": {
+    "usd": "58.97748471173454"
+   },
+   "last_traded": 1796935539,
+   "expired_at": null
+  }
+ ]
+}

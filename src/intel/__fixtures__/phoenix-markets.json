@@ -1,0 +1,80 @@
+[
+ {
+  "symbol": "SOL",
+  "marketStatus": "active",
+  "marketPubkey": "71Si24E4uc3oCaPbPZTozC1ptSNNqygjjebxSmErSsC2",
+  "baseLotsDecimals": 2,
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "leverageTiers": [
+   {
+    "maxLeverage": 25,
+    "maxSizeBaseLots": 32164684,
+    "limitOrderRiskFactor": 100,
+    "limitOrderRiskFactorBps": 10000
+   }
+  ],
+  "riskFactors": {
+   "maintenance": 50
+  },
+  "fundingIntervalSeconds": 3600,
+  "fundingPeriodSeconds": 28800,
+  "metadata": {
+   "name": "Solana",
+   "coinGeckoId": "solana",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "BTC",
+  "marketStatus": "active",
+  "marketPubkey": "AXFz1MuzMUBHi5UKJuK3FDCQ73o3rSzubGU2mPr4LLU7",
+  "baseLotsDecimals": 4,
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "leverageTiers": [
+   {
+    "maxLeverage": 40,
+    "maxSizeBaseLots": 10658936,
+    "limitOrderRiskFactor": 100,
+    "limitOrderRiskFactorBps": 10000
+   }
+  ],
+  "riskFactors": {
+   "maintenance": 50
+  },
+  "fundingIntervalSeconds": 3600,
+  "fundingPeriodSeconds": 28800,
+  "metadata": {
+   "name": "Bitcoin",
+   "coinGeckoId": "bitcoin",
+   "assetClass": "crypto"
+  }
+ },
+ {
+  "symbol": "AAPL",
+  "marketStatus": "active",
+  "marketPubkey": "5pheia5Tou27SJnJjQdrRUMpbWmXF5jU7cXMLBt8upzz",
+  "baseLotsDecimals": 3,
+  "takerFee": 0.00035,
+  "makerFee": 5e-05,
+  "leverageTiers": [
+   {
+    "maxLeverage": 20,
+    "maxSizeBaseLots": 10320000,
+    "limitOrderRiskFactor": 100,
+    "limitOrderRiskFactorBps": 10000
+   }
+  ],
+  "riskFactors": {
+   "maintenance": 50
+  },
+  "fundingIntervalSeconds": 3600,
+  "fundingPeriodSeconds": 28800,
+  "metadata": {
+   "name": "Apple",
+   "coinGeckoId": null,
+   "assetClass": "equities"
+  }
+ }
+]

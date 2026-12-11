@@ -39,6 +39,7 @@ import {
 import { recordCopyAttribution } from "./attribution.js";
 import { detectPositionChanges, type PositionChange } from "./diff.js";
 import { enqueueCopyExecutionNotification } from "./notification-events.js";
+import { leaderTradeContext } from "../intel/push-check.js";
 
 const log = logger.child({ module: "copy-orchestrator" });
 
@@ -285,6 +286,18 @@ export class CopyOrchestrator {
         });
 
         if (result.txSignature) {
+            // Opened trades carry a market check line and the copy-sheet
+            // prefill; bounded by a timeout so the push is never held up.
+            const context =
+                change.type === "opened"
+                    ? await leaderTradeContext({
+                          leader: subscription.leaderWallet,
+                          symbol: change.market,
+                          side: change.side,
+                          sizeUsd: settings.copyUSDC,
+                          leverage: change.position.leverage,
+                      })
+                    : null;
             await enqueueCopyExecutionNotification({
                 followerWallet: subscription.followerWallet,
                 leaderWallet: subscription.leaderWallet,
@@ -293,6 +306,9 @@ export class CopyOrchestrator {
                 changeType: change.type,
                 notionalUsdc: settings.copyUSDC,
                 txSignature: result.txSignature,
+                leaderLeverage: context?.leverage ?? change.position.leverage ?? null,
+                checkLine: context?.checkLine ?? null,
+                leaderLabel: context?.label ?? null,
             });
         }
     }

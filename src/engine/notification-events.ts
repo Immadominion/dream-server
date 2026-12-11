@@ -4,7 +4,7 @@ import { logger } from "../logger.js";
 const log = logger.child({ module: "copy-notifications" });
 let hasLoggedNotificationBridgeDisabled = false;
 
-type CopyExecutionNotification = {
+export type CopyExecutionNotification = {
     followerWallet: string;
     leaderWallet: string;
     market: string;
@@ -12,6 +12,12 @@ type CopyExecutionNotification = {
     changeType: "opened" | "increased" | "closed";
     notionalUsdc: number;
     txSignature: string;
+    /** Leader's effective leverage on the position (opened only). */
+    leaderLeverage?: number | null;
+    /** One short line from /v1/intel/market for this trade (opened only). */
+    checkLine?: string | null;
+    /** Leader's display name, when they are a broadcaster. */
+    leaderLabel?: string | null;
 };
 
 type NotificationEventRow = {
@@ -53,17 +59,44 @@ function normalizeHeaderSecret(value: string): string {
     return value.replace(/\s+/g, "");
 }
 
-function buildCopyEvent(input: CopyExecutionNotification): NotificationEventRow {
+function formatLeverage(value: number): string {
+    const rounded = Math.round(value * 10) / 10;
+    return Number.isInteger(rounded) ? rounded.toFixed(0) : rounded.toFixed(1);
+}
+
+/**
+ * Push data the app reads to open a prefilled copy sheet
+ * (lib/features/intelligence/models/copy_signal.dart). FCM data values must
+ * be strings.
+ */
+function copySignalData(input: CopyExecutionNotification): Record<string, string> {
+    const data: Record<string, string> = {
+        route: "copy",
+        leader: input.leaderWallet,
+        symbol: baseSymbol(input.market),
+        side: input.leaderSide,
+    };
+    if (input.leaderLeverage && Number.isFinite(input.leaderLeverage) && input.leaderLeverage > 0) {
+        data.leverage = formatLeverage(input.leaderLeverage);
+    }
+    if (input.leaderLabel) data.label = input.leaderLabel;
+    if (input.checkLine) data.checkLine = input.checkLine;
+    return data;
+}
+
+export function buildCopyEvent(input: CopyExecutionNotification): NotificationEventRow {
     const sideLabel = input.leaderSide === "long" ? "Long" : "Short";
     const symbol = baseSymbol(input.market);
-    const leader = shortWallet(input.leaderWallet);
+    const leader = input.leaderLabel?.trim() || shortWallet(input.leaderWallet);
 
     let title = `Copy trade updated · ${symbol} ${sideLabel}`;
     let body = `Mirrored activity from ${leader} on ${input.market}.`;
 
     if (input.changeType === "opened") {
+        const lev = input.leaderLeverage && input.leaderLeverage > 0 ? ` at ${formatLeverage(input.leaderLeverage)}x` : "";
         title = `Copy trade opened · ${symbol} ${sideLabel}`;
-        body = `Mirrored ${formatUsd(input.notionalUsdc)} from ${leader} on ${input.market}.`;
+        body = `${leader} opened ${symbol} ${sideLabel.toLowerCase()}${lev}. Mirrored ${formatUsd(input.notionalUsdc)}.`;
+        if (input.checkLine) body = `${body}\n${input.checkLine}`;
     } else if (input.changeType === "increased") {
         title = `Copy trade increased · ${symbol} ${sideLabel}`;
         body = `Added ${formatUsd(input.notionalUsdc)} while mirroring ${leader}.`;
@@ -91,6 +124,8 @@ function buildCopyEvent(input: CopyExecutionNotification): NotificationEventRow 
             changeType: input.changeType,
             notionalUsdc: input.notionalUsdc,
             txSignature: input.txSignature,
+            // Leader-opened pushes also carry the copy-sheet prefill.
+            ...(input.changeType === "opened" ? copySignalData(input) : {}),
         },
     };
 }
@@ -98,11 +133,71 @@ function buildCopyEvent(input: CopyExecutionNotification): NotificationEventRow 
 export async function enqueueCopyExecutionNotification(
     input: CopyExecutionNotification
 ): Promise<void> {
+    await enqueueNotificationRow(buildCopyEvent(input), {
+        followerWallet: input.followerWallet,
+        market: input.market,
+        changeType: input.changeType,
+    });
+}
+
+// ── Dream Agents ──────────────────────────────────────────────────────────
+
+export type AgentNotification = {
+    wallet: string;
+    agentId: string;
+    agentName: string;
+    eventId: string;
+    /** opened | closed | proposal | paused | ended */
+    eventType: string;
+    /** The event text, already final. */
+    text: string;
+    symbol?: string | null;
+};
+
+/**
+ * Agent push: title is the agent's name, body the event text. Payload values
+ * are strings (FCM data) and route the tap to the agent's feed.
+ */
+export function buildAgentEvent(input: AgentNotification): NotificationEventRow {
+    return {
+        source: "dream-server",
+        source_event_id: `agent:${input.eventId}`,
+        wallet_address: input.wallet,
+        email_address: null,
+        event_type: `agent_${input.eventType}`,
+        category: "intelligence",
+        title: input.agentName,
+        body: input.text,
+        symbol: input.symbol ?? "",
+        channels: ["push"],
+        payload: {
+            route: "agents",
+            agentId: input.agentId,
+            eventId: input.eventId,
+            eventType: input.eventType,
+            ...(input.symbol ? { symbol: input.symbol } : {}),
+        },
+    };
+}
+
+export async function enqueueAgentNotification(input: AgentNotification): Promise<void> {
+    await enqueueNotificationRow(buildAgentEvent(input), {
+        followerWallet: input.wallet,
+        market: input.symbol ?? "",
+        changeType: input.eventType,
+    });
+}
+
+/** Insert one notification_events row (idempotent on source + id) and trigger dispatch. */
+async function enqueueNotificationRow(
+    row: NotificationEventRow,
+    ctx: { followerWallet: string; market: string; changeType: string }
+): Promise<void> {
     if (!isConfigured()) {
         if (!hasLoggedNotificationBridgeDisabled) {
             hasLoggedNotificationBridgeDisabled = true;
             log.warn(
-                "SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY unset; copy-trade push notifications are disabled"
+                "SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY unset; copy-trade and agent push notifications are disabled"
             );
         }
         return;
@@ -119,7 +214,7 @@ export async function enqueueCopyExecutionNotification(
                     "Content-Type": "application/json",
                     Prefer: "resolution=merge-duplicates,return=minimal",
                 },
-                body: JSON.stringify(buildCopyEvent(input)),
+                body: JSON.stringify(row),
             }
         );
 
@@ -129,31 +224,33 @@ export async function enqueueCopyExecutionNotification(
                 {
                     status: response.status,
                     response: responseText,
-                    followerWallet: input.followerWallet,
-                    market: input.market,
+                    followerWallet: ctx.followerWallet,
+                    market: ctx.market,
+                    eventType: row.event_type,
                 },
-                "failed to enqueue copy notification"
+                "failed to enqueue notification"
             );
             return;
         }
 
         log.info(
             {
-                followerWallet: input.followerWallet,
-                market: input.market,
-                changeType: input.changeType,
+                followerWallet: ctx.followerWallet,
+                market: ctx.market,
+                changeType: ctx.changeType,
+                eventType: row.event_type,
             },
-            "copy notification enqueued"
+            "notification enqueued"
         );
 
         await triggerCopyNotificationDispatch({
-            followerWallet: input.followerWallet,
-            market: input.market,
+            followerWallet: ctx.followerWallet,
+            market: ctx.market,
         });
     } catch (err) {
         log.warn(
-            { err, followerWallet: input.followerWallet, market: input.market },
-            "copy notification enqueue failed"
+            { err, followerWallet: ctx.followerWallet, market: ctx.market, eventType: row.event_type },
+            "notification enqueue failed"
         );
     }
 }

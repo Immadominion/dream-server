@@ -1,0 +1,49 @@
+{
+ "name": "Hyperliquid (Futures)",
+ "tickers": [
+  {
+   "symbol": "BTC-USD",
+   "base": "BTC",
+   "target": "USDC",
+   "coin_id": "bitcoin",
+   "contract_type": "perpetual",
+   "last": 47476,
+   "index": 47404,
+   "index_basis_percentage": -0.152,
+   "funding_rate": 0.001,
+   "open_interest_usd": 1018749278.02284,
+   "h24_volume": 71658.48454,
+   "h24_percentage_change": -4.429,
+   "converted_volume": {
+    "usd": "3474693669.077459"
+   },
+   "converted_last": {
+    "usd": "47449.84009785306"
+   },
+   "last_traded": 1796935540,
+   "expired_at": null
+  },
+  {
+   "symbol": "SOL-USD",
+   "base": "SOL",
+   "target": "USDC",
+   "coin_id": "solana",
+   "contract_type": "perpetual",
+   "last": 59.077,
+   "index": 59.025,
+   "index_basis_percentage": -0.088,
+   "funding_rate": -0.001,
+   "open_interest_usd": 126087586.69080007,
+   "h24_volume": 2131310.880000001,
+   "h24_percentage_change": -3.53,
+   "converted_volume": {
+    "usd": "128571762.9650154"
+   },
+   "converted_last": {
+    "usd": "59.0444477938509"
+   },
+   "last_traded": 1796935540,
+   "expired_at": null
+  }
+ ]
+}

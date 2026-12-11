@@ -1,0 +1,58 @@
+{
+ "authority": "ExBBZcTFEL1CYXbF88C5mUMeT7y6PwSEMy6kRVnZUhwH",
+ "traders": [
+  {
+   "traderPdaIndex": 0,
+   "traderSubaccountIndex": 0,
+   "collateralBalance": {
+    "value": 856024838,
+    "decimals": 6,
+    "ui": "856.024838"
+   },
+   "portfolioValue": {
+    "value": 888978829,
+    "decimals": 6,
+    "ui": "888.978829"
+   },
+   "unrealizedPnl": {
+    "value": 32953991,
+    "decimals": 6,
+    "ui": "32.953991"
+   },
+   "numMarketsWithSplines": 0,
+   "positions": [
+    {
+     "symbol": "SOL",
+     "positionSize": {
+      "value": -2067,
+      "decimals": 2,
+      "ui": "-20.67"
+     },
+     "positionValue": {
+      "value": -1217256300,
+      "decimals": 6,
+      "ui": "-1217.256300"
+     },
+     "entryPrice": {
+      "value": 60480000,
+      "decimals": 6,
+      "ui": "60.480000"
+     },
+     "unrealizedPnl": {
+      "value": 32953991,
+      "decimals": 6,
+      "ui": "32.953991"
+     },
+     "positionInitialMargin": {
+      "value": 48690252,
+      "decimals": 6,
+      "ui": "48.690252"
+     }
+    }
+   ],
+   "limitOrders": {
+    "SOL": []
+   }
+  }
+ ]
+}

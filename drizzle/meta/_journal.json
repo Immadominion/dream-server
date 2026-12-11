@@ -22,6 +22,34 @@
       "when": 1794707615885,
       "tag": "0002_dreams_v2",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796935252614,
+      "tag": "0003_smart_copy_intel",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796939227028,
+      "tag": "0004_seeker_badge",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796989318897,
+      "tag": "0005_agents",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796991550078,
+      "tag": "0006_agents_nullable_bracket",
+      "breakpoints": true
     }
   ]
 }

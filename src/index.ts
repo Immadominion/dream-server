@@ -6,7 +6,10 @@
  * Responsibilities:
  *  - Dreams (V2): needs feed, verified USDC contributions, Meteora DBC coins
  *  - Analytics / Telegram relay
+ *  - Smart Copy intel (/v1/intel): trader index, wallet report, market check
  *  - Copy trading (V1, retired): only when COPY_ENGINE_ENABLED=true
+ *  - Dream Agents (/v1/agents): rule-based traders; the runner loop only when
+ *    AGENT_ENGINE_ENABLED=true, live orders only when AGENT_LIVE_ENABLED=true
  */
 
 process.stdout.write(`[boot] dream-server starting (pid=${process.pid}, node=${process.version})\n`);
@@ -36,6 +39,10 @@ import dreamsRoutes from "./routes/dreams.js";
 import healthRoutes from "./routes/health.js";
 import { broadcastersPublic, broadcastersAuth } from "./routes/broadcasters.js";
 import { analyticsRoutes, telegramRoutes } from "./routes/analytics.js";
+import { defaultIntelRoutes } from "./routes/intel.js";
+import { startIntel, stopIntel, traderIndex } from "./intel/runtime.js";
+import { createAgentRoutes } from "./routes/agents.js";
+import { AgentRunner, agentEngine, rosterService, startAgents, stopAgents } from "./agents/runtime.js";
 
 process.stdout.write(`[boot] config loaded (PORT=${config.PORT}, NODE_ENV=${config.NODE_ENV})\n`);
 
@@ -77,6 +84,14 @@ if (config.COPY_ENGINE_ENABLED) {
     app.route("/v1/broadcasters", broadcastersPublic);
     app.route("/v1/broadcasters", broadcastersAuth);
 }
+// Smart Copy intel is read-only and independent of the copy engine.
+app.route("/v1/intel", defaultIntelRoutes(traderIndex));
+// Agents: roster is public, the rest behind walletAuth. Mounted whether or
+// not the runner is on (create is refused while it is off).
+app.route(
+    "/v1/agents",
+    createAgentRoutes({ engine: agentEngine, roster: rosterService, onCreated: () => AgentRunner.getInstance().kick() })
+);
 app.route("/v1/analytics", analyticsRoutes);
 app.route("/v1/telegram", telegramRoutes);
 
@@ -95,6 +110,8 @@ async function bootstrap(): Promise<void> {
 
     const shutdown = async (): Promise<void> => {
         if (config.COPY_ENGINE_ENABLED) orchestrator.stop();
+        stopAgents();
+        stopIntel();
         await closeDatabase();
         server.close();
     };
@@ -111,8 +128,10 @@ async function bootstrap(): Promise<void> {
     try {
         await runMigrations();
         if (config.COPY_ENGINE_ENABLED) await orchestrator.start();
+        await startIntel();
+        await startAgents();
         process.stdout.write(
-            `[boot] migrations applied; copy engine ${config.COPY_ENGINE_ENABLED ? "started" : "disabled"}\n`
+            `[boot] migrations applied; copy engine ${config.COPY_ENGINE_ENABLED ? "started" : "disabled"}; agents ${config.AGENT_ENGINE_ENABLED ? "started" : "disabled"}${config.AGENT_LIVE_ENABLED ? " (live on)" : ""}\n`
         );
     } catch (err) {
         process.stdout.write(

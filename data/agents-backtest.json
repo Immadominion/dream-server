@@ -1,0 +1,1846 @@
+{
+  "phoenix90d": {
+    "label": "Backtest on Phoenix's own prices, last 90 days (2026-09-12 to 2026-12-11), net of fees and funding. Not shown in the roster.",
+    "generatedAt": "2026-12-11T12:10:40.850Z",
+    "period": {
+      "start": "2026-09-12T12:00:00.000Z",
+      "end": "2026-12-11T12:00:00.000Z",
+      "days": 90
+    },
+    "dataSource": "Phoenix /candles 1h (trade OHLCV for signals, mark OHLC for fills and exits) and Phoenix /v1/funding/{symbol}/rates (hourly funding)",
+    "assumptions": {
+      "budgetUsd": 1000,
+      "risk": 3,
+      "fees": "market taker fee (3.5 bps on crypto) + builder fee 0 bps, on entry and exit",
+      "fills": "mark close of the signal candle; stop and target fill at their price; stop assumed first when both are inside one candle",
+      "funding": "charged or received every hour a position is open, at Phoenix's printed rate",
+      "majors": "BTC, ETH, SOL plus the 3 crypto Phoenix markets with the most 24h volume on CoinGecko when the backtest ran",
+      "scout": "not run: CoinGecko keeps no history of its trending or top-gainers lists",
+      "openAtEnd": "closed at the last mark close"
+    },
+    "markets": {
+      "majors": [
+        "BTC",
+        "ETH",
+        "SOL",
+        "XPL",
+        "ZEC",
+        "HYPE"
+      ],
+      "coverage": {
+        "BTC": {
+          "firstCandle": "2026-09-02T04:00:00.000Z",
+          "candles": 2160,
+          "fundingPrints": 2163
+        },
+        "ETH": {
+          "firstCandle": "2026-09-02T04:00:00.000Z",
+          "candles": 2160,
+          "fundingPrints": 2163
+        },
+        "SOL": {
+          "firstCandle": "2026-09-02T04:00:00.000Z",
+          "candles": 2160,
+          "fundingPrints": 2163
+        },
+        "XPL": {
+          "firstCandle": "2026-09-02T04:00:00.000Z",
+          "candles": 2160,
+          "fundingPrints": 2163
+        },
+        "ZEC": {
+          "firstCandle": "2026-09-02T04:00:00.000Z",
+          "candles": 2160,
+          "fundingPrints": 2163
+        },
+        "HYPE": {
+          "firstCandle": "2026-09-02T04:00:00.000Z",
+          "candles": 2160,
+          "fundingPrints": 2163
+        }
+      }
+    },
+    "agents": {
+      "trend": {
+        "kind": "trend",
+        "days": 90,
+        "netReturnPct": 16.65,
+        "trades": 109,
+        "winRatePct": 45.87,
+        "maxDrawdownPct": 13.73,
+        "pnlUsd": 166.46,
+        "feesUsd": 45.71,
+        "fundingUsd": 1.25,
+        "exits": {
+          "stop": 55,
+          "take_profit": 45,
+          "time": 7,
+          "run_ended": 2
+        },
+        "skipped": {
+          "max_open": 53,
+          "cooldown": 8,
+          "daily_opens": 1
+        },
+        "dailyLossPauses": 0,
+        "byMarket": {
+          "ETH": {
+            "trades": 17,
+            "pnlUsd": -30.81
+          },
+          "ZEC": {
+            "trades": 25,
+            "pnlUsd": -1.59
+          },
+          "HYPE": {
+            "trades": 13,
+            "pnlUsd": 28.48
+          },
+          "BTC": {
+            "trades": 16,
+            "pnlUsd": 16.44
+          },
+          "XPL": {
+            "trades": 21,
+            "pnlUsd": 164.96
+          },
+          "SOL": {
+            "trades": 17,
+            "pnlUsd": -11.03
+          }
+        },
+        "quarters": [
+          {
+            "period": "2026-Q3",
+            "start": "2026-09-12T12:00:00.000Z",
+            "end": "2026-10-01T00:00:00.000Z",
+            "netReturnPct": 2.81,
+            "trades": 22,
+            "winRatePct": 45.45,
+            "maxDrawdownPct": 13.55
+          },
+          {
+            "period": "2026-Q4",
+            "start": "2026-10-01T00:00:00.000Z",
+            "end": "2026-12-11T12:00:00.000Z",
+            "netReturnPct": 13.84,
+            "trades": 87,
+            "winRatePct": 45.98,
+            "maxDrawdownPct": 13.73
+          }
+        ]
+      },
+      "reversion": {
+        "kind": "reversion",
+        "days": 90,
+        "netReturnPct": -8.34,
+        "trades": 36,
+        "winRatePct": 41.67,
+        "maxDrawdownPct": 12.35,
+        "pnlUsd": -83.44,
+        "feesUsd": 15.05,
+        "fundingUsd": -0.03,
+        "exits": {
+          "time": 15,
+          "take_profit": 2,
+          "stop": 19
+        },
+        "skipped": {},
+        "dailyLossPauses": 0,
+        "byMarket": {
+          "XPL": {
+            "trades": 3,
+            "pnlUsd": -8.31
+          },
+          "SOL": {
+            "trades": 12,
+            "pnlUsd": -27.42
+          },
+          "ETH": {
+            "trades": 7,
+            "pnlUsd": -2.28
+          },
+          "BTC": {
+            "trades": 7,
+            "pnlUsd": -14.22
+          },
+          "ZEC": {
+            "trades": 3,
+            "pnlUsd": -47.36
+          },
+          "HYPE": {
+            "trades": 4,
+            "pnlUsd": 16.13
+          }
+        },
+        "quarters": [
+          {
+            "period": "2026-Q3",
+            "start": "2026-09-12T12:00:00.000Z",
+            "end": "2026-10-01T00:00:00.000Z",
+            "netReturnPct": -0.38,
+            "trades": 6,
+            "winRatePct": 50,
+            "maxDrawdownPct": 2.88
+          },
+          {
+            "period": "2026-Q4",
+            "start": "2026-10-01T00:00:00.000Z",
+            "end": "2026-12-11T12:00:00.000Z",
+            "netReturnPct": -7.96,
+            "trades": 30,
+            "winRatePct": 40,
+            "maxDrawdownPct": 11.53
+          }
+        ]
+      },
+      "carry": {
+        "kind": "carry",
+        "days": 90,
+        "netReturnPct": -5.57,
+        "trades": 16,
+        "winRatePct": 37.5,
+        "maxDrawdownPct": 13.34,
+        "pnlUsd": -55.73,
+        "feesUsd": 6.69,
+        "fundingUsd": 13.28,
+        "exits": {
+          "stop": 3,
+          "take_profit": 5,
+          "time": 8
+        },
+        "skipped": {
+          "cooldown": 1
+        },
+        "dailyLossPauses": 0,
+        "byMarket": {
+          "XPL": {
+            "trades": 14,
+            "pnlUsd": -54.02
+          },
+          "SOL": {
+            "trades": 1,
+            "pnlUsd": -15.78
+          },
+          "HYPE": {
+            "trades": 1,
+            "pnlUsd": 14.08
+          }
+        },
+        "quarters": [
+          {
+            "period": "2026-Q3",
+            "start": "2026-09-12T12:00:00.000Z",
+            "end": "2026-10-01T00:00:00.000Z",
+            "netReturnPct": 1.53,
+            "trades": 7,
+            "winRatePct": 57.14,
+            "maxDrawdownPct": 6.7
+          },
+          {
+            "period": "2026-Q4",
+            "start": "2026-10-01T00:00:00.000Z",
+            "end": "2026-12-11T12:00:00.000Z",
+            "netReturnPct": -7.1,
+            "trades": 9,
+            "winRatePct": 22.22,
+            "maxDrawdownPct": 11.73
+          }
+        ]
+      }
+    }
+  },
+  "generatedAt": "2026-12-11T13:37:05.098Z",
+  "rosterSource": "trend: riderDaily; carry: long",
+  "period": {
+    "start": "2018-02-01T00:00:00.000Z",
+    "end": "2026-12-11T00:00:00.000Z",
+    "days": 3235
+  },
+  "agents": {
+    "trend": {
+      "label": "Simulated on BTC, ETH and SOL daily prices, Feb 2018 to Dec 2026, after fees. Nearly half the gain came in 2021.",
+      "days": 3235,
+      "netReturnPct": 1609.5,
+      "trades": 611,
+      "winRatePct": 31.42,
+      "maxDrawdownPct": 33.79,
+      "curve": [
+        0,
+        -18.86,
+        -15.6,
+        4.68,
+        -5.34,
+        8.16,
+        50.3,
+        34.32,
+        29.67,
+        35.12,
+        132.46,
+        103.19,
+        87.25,
+        82.85,
+        110.74,
+        118.56,
+        137.01,
+        131.33,
+        271.72,
+        264.44,
+        264.65,
+        819.51,
+        880.54,
+        874.59,
+        876.07,
+        1025.82,
+        1025.84,
+        1045.2,
+        1034.16,
+        1044.02,
+        1110.18,
+        1100.1,
+        1075.25,
+        1085.72,
+        1138.72,
+        1145.83,
+        1118.16,
+        1135.04,
+        1148.6,
+        1147.17,
+        1406.32,
+        1418.23,
+        1466.65,
+        1458.57,
+        1439.42,
+        1404.96,
+        1473.65,
+        1450.78,
+        1465.44,
+        1502.05,
+        1484.9,
+        1500.35,
+        1483.3,
+        1516,
+        1529.77,
+        1510.48,
+        1513.2,
+        1517.56,
+        1530.93,
+        1609.5
+      ]
+    },
+    "carry": {
+      "label": "Backtest on BTC, ETH and SOL, Nov 2025 to Dec 2026 (all the funding history there is), net of fees and funding",
+      "days": 388,
+      "netReturnPct": 1,
+      "trades": 3,
+      "winRatePct": 66.67,
+      "maxDrawdownPct": 1.38,
+      "curve": [
+        0,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        2.41,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ]
+    }
+  },
+  "notes": {
+    "scout": "No backtest: there's no record of which coins were trending in the past."
+  },
+  "long": {
+    "generatedAt": "2026-12-11T13:37:04.985Z",
+    "dataSource": "CoinGecko Pro /coins/{id}/ohlc/range hourly (USD, aggregated spot; candle stamped at its close) for prices; Phoenix /v1/funding/{symbol}/rates for hourly funding",
+    "assumptions": {
+      "budgetUsd": 1000,
+      "risk": 3,
+      "markets": "BTC, ETH and SOL only (the 3 busiest crypto markets on Phoenix change over time and most have no long history); SOL joins when its CoinGecko history allows",
+      "fees": "3.5 bps taker (Phoenix crypto) + builder fee 0 bps, on entry and exit",
+      "fills": "close of the signal candle; stop and target fill at their price; stop assumed first when both are inside one candle; CoinGecko's hourly high/low is aggregated spot, not Phoenix's mark",
+      "funding": "Snap pays or receives Phoenix's hourly funding only where Phoenix has it (from Nov 2025); none before. Carry runs only where funding exists",
+      "sizing": "fixed to the $1,000 budget (no compounding); returns are on the budget",
+      "rules": "the spec's, unchanged; no parameter tuned",
+      "quarters": "trades counted in the quarter they closed; drawdown marked to market inside the quarter"
+    },
+    "dataQuality": {
+      "BTC": {
+        "candles": 77404,
+        "first": "2018-02-08T23:00:00.000Z",
+        "last": "2026-12-11T11:00:00.000Z",
+        "missingHours": 57,
+        "flatCandles": 520,
+        "medianRangePct": 0.45,
+        "fundingPrints": 9322,
+        "fundingFrom": "2025-11-18T03:00:00.000Z"
+      },
+      "ETH": {
+        "candles": 77377,
+        "first": "2018-02-08T23:00:00.000Z",
+        "last": "2026-12-11T11:00:00.000Z",
+        "missingHours": 84,
+        "flatCandles": 488,
+        "medianRangePct": 0.57,
+        "fundingPrints": 9322,
+        "fundingFrom": "2025-11-18T03:00:00.000Z"
+      },
+      "SOL": {
+        "candles": 58418,
+        "first": "2020-04-10T04:00:00.000Z",
+        "last": "2026-12-11T11:00:00.000Z",
+        "missingHours": 54,
+        "flatCandles": 129,
+        "medianRangePct": 0.82,
+        "fundingPrints": 9322,
+        "fundingFrom": "2025-11-18T03:00:00.000Z"
+      }
+    },
+    "agents": {
+      "reversion": {
+        "label": "Backtest on BTC, ETH and SOL, Feb 2018 to Dec 2026, hourly prices, net of fees",
+        "period": {
+          "start": "2018-02-18T00:00:00.000Z",
+          "end": "2026-12-11T12:00:00.000Z",
+          "days": 3219
+        },
+        "days": 3219,
+        "netReturnPct": -38.2,
+        "trades": 500,
+        "winRatePct": 34,
+        "maxDrawdownPct": 46.53,
+        "pnlUsd": -382.03,
+        "feesUsd": 210.15,
+        "fundingUsd": -0.42,
+        "exits": {
+          "stop": 298,
+          "time": 145,
+          "take_profit": 57
+        },
+        "skipped": {
+          "cooldown": 52
+        },
+        "dailyLossPauses": 0,
+        "byMarket": {
+          "ETH": {
+            "trades": 194,
+            "pnlUsd": -314.2
+          },
+          "BTC": {
+            "trades": 199,
+            "pnlUsd": -262.95
+          },
+          "SOL": {
+            "trades": 107,
+            "pnlUsd": 195.02
+          }
+        },
+        "quarters": [
+          {
+            "period": "2018-Q1",
+            "start": "2018-02-18T00:00:00.000Z",
+            "end": "2018-04-01T00:00:00.000Z",
+            "netReturnPct": 0.16,
+            "trades": 6,
+            "winRatePct": 33.33,
+            "maxDrawdownPct": 2.24
+          },
+          {
+            "period": "2018-Q2",
+            "start": "2018-04-01T00:00:00.000Z",
+            "end": "2018-07-01T00:00:00.000Z",
+            "netReturnPct": -3.54,
+            "trades": 13,
+            "winRatePct": 23.08,
+            "maxDrawdownPct": 4.27
+          },
+          {
+            "period": "2018-Q3",
+            "start": "2018-07-01T00:00:00.000Z",
+            "end": "2018-10-01T00:00:00.000Z",
+            "netReturnPct": -4.47,
+            "trades": 18,
+            "winRatePct": 27.78,
+            "maxDrawdownPct": 5.48
+          },
+          {
+            "period": "2018-Q4",
+            "start": "2018-10-01T00:00:00.000Z",
+            "end": "2019-01-01T00:00:00.000Z",
+            "netReturnPct": -5.91,
+            "trades": 12,
+            "winRatePct": 8.33,
+            "maxDrawdownPct": 6.66
+          },
+          {
+            "period": "2019-Q1",
+            "start": "2019-01-01T00:00:00.000Z",
+            "end": "2019-04-01T00:00:00.000Z",
+            "netReturnPct": 1.93,
+            "trades": 11,
+            "winRatePct": 45.45,
+            "maxDrawdownPct": 1.9
+          },
+          {
+            "period": "2019-Q2",
+            "start": "2019-04-01T00:00:00.000Z",
+            "end": "2019-07-01T00:00:00.000Z",
+            "netReturnPct": -2.53,
+            "trades": 12,
+            "winRatePct": 25,
+            "maxDrawdownPct": 6.15
+          },
+          {
+            "period": "2019-Q3",
+            "start": "2019-07-01T00:00:00.000Z",
+            "end": "2019-10-01T00:00:00.000Z",
+            "netReturnPct": -4.4,
+            "trades": 8,
+            "winRatePct": 12.5,
+            "maxDrawdownPct": 5.96
+          },
+          {
+            "period": "2019-Q4",
+            "start": "2019-10-01T00:00:00.000Z",
+            "end": "2020-01-01T00:00:00.000Z",
+            "netReturnPct": 1.58,
+            "trades": 4,
+            "winRatePct": 50,
+            "maxDrawdownPct": 1.1
+          },
+          {
+            "period": "2020-Q1",
+            "start": "2020-01-01T00:00:00.000Z",
+            "end": "2020-04-01T00:00:00.000Z",
+            "netReturnPct": -3.76,
+            "trades": 14,
+            "winRatePct": 28.57,
+            "maxDrawdownPct": 5.71
+          },
+          {
+            "period": "2020-Q2",
+            "start": "2020-04-01T00:00:00.000Z",
+            "end": "2020-07-01T00:00:00.000Z",
+            "netReturnPct": -0.02,
+            "trades": 20,
+            "winRatePct": 25,
+            "maxDrawdownPct": 12.03
+          },
+          {
+            "period": "2020-Q3",
+            "start": "2020-07-01T00:00:00.000Z",
+            "end": "2020-10-01T00:00:00.000Z",
+            "netReturnPct": 1.8,
+            "trades": 19,
+            "winRatePct": 42.11,
+            "maxDrawdownPct": 6.28
+          },
+          {
+            "period": "2020-Q4",
+            "start": "2020-10-01T00:00:00.000Z",
+            "end": "2021-01-01T00:00:00.000Z",
+            "netReturnPct": -7.42,
+            "trades": 10,
+            "winRatePct": 0,
+            "maxDrawdownPct": 9.34
+          },
+          {
+            "period": "2021-Q1",
+            "start": "2021-01-01T00:00:00.000Z",
+            "end": "2021-04-01T00:00:00.000Z",
+            "netReturnPct": -9.21,
+            "trades": 17,
+            "winRatePct": 17.65,
+            "maxDrawdownPct": 15.6
+          },
+          {
+            "period": "2021-Q2",
+            "start": "2021-04-01T00:00:00.000Z",
+            "end": "2021-07-01T00:00:00.000Z",
+            "netReturnPct": -5.82,
+            "trades": 7,
+            "winRatePct": 14.29,
+            "maxDrawdownPct": 11.09
+          },
+          {
+            "period": "2021-Q3",
+            "start": "2021-07-01T00:00:00.000Z",
+            "end": "2021-10-01T00:00:00.000Z",
+            "netReturnPct": -2.88,
+            "trades": 11,
+            "winRatePct": 54.55,
+            "maxDrawdownPct": 7.66
+          },
+          {
+            "period": "2021-Q4",
+            "start": "2021-10-01T00:00:00.000Z",
+            "end": "2022-01-01T00:00:00.000Z",
+            "netReturnPct": 2.46,
+            "trades": 10,
+            "winRatePct": 40,
+            "maxDrawdownPct": 5.81
+          },
+          {
+            "period": "2022-Q1",
+            "start": "2022-01-01T00:00:00.000Z",
+            "end": "2022-04-01T00:00:00.000Z",
+            "netReturnPct": 3.01,
+            "trades": 15,
+            "winRatePct": 33.33,
+            "maxDrawdownPct": 6.37
+          },
+          {
+            "period": "2022-Q2",
+            "start": "2022-04-01T00:00:00.000Z",
+            "end": "2022-07-01T00:00:00.000Z",
+            "netReturnPct": 2.13,
+            "trades": 9,
+            "winRatePct": 33.33,
+            "maxDrawdownPct": 4.11
+          },
+          {
+            "period": "2022-Q3",
+            "start": "2022-07-01T00:00:00.000Z",
+            "end": "2022-10-01T00:00:00.000Z",
+            "netReturnPct": 1.08,
+            "trades": 13,
+            "winRatePct": 46.15,
+            "maxDrawdownPct": 6.01
+          },
+          {
+            "period": "2022-Q4",
+            "start": "2022-10-01T00:00:00.000Z",
+            "end": "2023-01-01T00:00:00.000Z",
+            "netReturnPct": 1.19,
+            "trades": 22,
+            "winRatePct": 40.91,
+            "maxDrawdownPct": 4.02
+          },
+          {
+            "period": "2023-Q1",
+            "start": "2023-01-01T00:00:00.000Z",
+            "end": "2023-04-01T00:00:00.000Z",
+            "netReturnPct": 2.2,
+            "trades": 21,
+            "winRatePct": 52.38,
+            "maxDrawdownPct": 9.94
+          },
+          {
+            "period": "2023-Q2",
+            "start": "2023-04-01T00:00:00.000Z",
+            "end": "2023-07-01T00:00:00.000Z",
+            "netReturnPct": 0.31,
+            "trades": 30,
+            "winRatePct": 30,
+            "maxDrawdownPct": 5.35
+          },
+          {
+            "period": "2023-Q3",
+            "start": "2023-07-01T00:00:00.000Z",
+            "end": "2023-10-01T00:00:00.000Z",
+            "netReturnPct": -2.78,
+            "trades": 14,
+            "winRatePct": 21.43,
+            "maxDrawdownPct": 4.32
+          },
+          {
+            "period": "2023-Q4",
+            "start": "2023-10-01T00:00:00.000Z",
+            "end": "2024-01-01T00:00:00.000Z",
+            "netReturnPct": -1.79,
+            "trades": 13,
+            "winRatePct": 38.46,
+            "maxDrawdownPct": 5.16
+          },
+          {
+            "period": "2024-Q1",
+            "start": "2024-01-01T00:00:00.000Z",
+            "end": "2024-04-01T00:00:00.000Z",
+            "netReturnPct": 5.67,
+            "trades": 18,
+            "winRatePct": 44.44,
+            "maxDrawdownPct": 4.47
+          },
+          {
+            "period": "2024-Q2",
+            "start": "2024-04-01T00:00:00.000Z",
+            "end": "2024-07-01T00:00:00.000Z",
+            "netReturnPct": -1.62,
+            "trades": 13,
+            "winRatePct": 30.77,
+            "maxDrawdownPct": 4.46
+          },
+          {
+            "period": "2024-Q3",
+            "start": "2024-07-01T00:00:00.000Z",
+            "end": "2024-10-01T00:00:00.000Z",
+            "netReturnPct": 0.87,
+            "trades": 13,
+            "winRatePct": 38.46,
+            "maxDrawdownPct": 3.61
+          },
+          {
+            "period": "2024-Q4",
+            "start": "2024-10-01T00:00:00.000Z",
+            "end": "2025-01-01T00:00:00.000Z",
+            "netReturnPct": -4.57,
+            "trades": 11,
+            "winRatePct": 27.27,
+            "maxDrawdownPct": 7.96
+          },
+          {
+            "period": "2025-Q1",
+            "start": "2025-01-01T00:00:00.000Z",
+            "end": "2025-04-01T00:00:00.000Z",
+            "netReturnPct": 0.67,
+            "trades": 12,
+            "winRatePct": 33.33,
+            "maxDrawdownPct": 6.56
+          },
+          {
+            "period": "2025-Q2",
+            "start": "2025-04-01T00:00:00.000Z",
+            "end": "2025-07-01T00:00:00.000Z",
+            "netReturnPct": -1.32,
+            "trades": 15,
+            "winRatePct": 26.67,
+            "maxDrawdownPct": 5.73
+          },
+          {
+            "period": "2025-Q3",
+            "start": "2025-07-01T00:00:00.000Z",
+            "end": "2025-10-01T00:00:00.000Z",
+            "netReturnPct": -1.61,
+            "trades": 12,
+            "winRatePct": 41.67,
+            "maxDrawdownPct": 6.85
+          },
+          {
+            "period": "2025-Q4",
+            "start": "2025-10-01T00:00:00.000Z",
+            "end": "2026-01-01T00:00:00.000Z",
+            "netReturnPct": 3.75,
+            "trades": 18,
+            "winRatePct": 50,
+            "maxDrawdownPct": 5.91
+          },
+          {
+            "period": "2026-Q1",
+            "start": "2026-01-01T00:00:00.000Z",
+            "end": "2026-04-01T00:00:00.000Z",
+            "netReturnPct": -3.28,
+            "trades": 8,
+            "winRatePct": 12.5,
+            "maxDrawdownPct": 5.61
+          },
+          {
+            "period": "2026-Q2",
+            "start": "2026-04-01T00:00:00.000Z",
+            "end": "2026-07-01T00:00:00.000Z",
+            "netReturnPct": 0.7,
+            "trades": 13,
+            "winRatePct": 46.15,
+            "maxDrawdownPct": 4.6
+          },
+          {
+            "period": "2026-Q3",
+            "start": "2026-07-01T00:00:00.000Z",
+            "end": "2026-10-01T00:00:00.000Z",
+            "netReturnPct": 0.63,
+            "trades": 16,
+            "winRatePct": 50,
+            "maxDrawdownPct": 4.19
+          },
+          {
+            "period": "2026-Q4",
+            "start": "2026-10-01T00:00:00.000Z",
+            "end": "2026-12-11T12:00:00.000Z",
+            "netReturnPct": -1.43,
+            "trades": 22,
+            "winRatePct": 40.91,
+            "maxDrawdownPct": 8.05
+          }
+        ]
+      },
+      "carry": {
+        "label": "Backtest on BTC, ETH and SOL, Nov 2025 to Dec 2026 (all the funding history there is), net of fees and funding",
+        "period": {
+          "start": "2025-11-19T00:00:00.000Z",
+          "end": "2026-12-11T12:00:00.000Z",
+          "days": 388
+        },
+        "days": 388,
+        "netReturnPct": 1,
+        "trades": 3,
+        "winRatePct": 66.67,
+        "maxDrawdownPct": 1.38,
+        "pnlUsd": 9.97,
+        "feesUsd": 1.26,
+        "fundingUsd": 1.3,
+        "exits": {
+          "time": 1,
+          "take_profit": 1,
+          "stop": 1
+        },
+        "skipped": {},
+        "dailyLossPauses": 0,
+        "byMarket": {
+          "ETH": {
+            "trades": 2,
+            "pnlUsd": 24.13
+          },
+          "SOL": {
+            "trades": 1,
+            "pnlUsd": -14.17
+          }
+        },
+        "quarters": [
+          {
+            "period": "2025-Q4",
+            "start": "2025-11-19T00:00:00.000Z",
+            "end": "2026-01-01T00:00:00.000Z",
+            "netReturnPct": 2.41,
+            "trades": 2,
+            "winRatePct": 100,
+            "maxDrawdownPct": 0.71
+          },
+          {
+            "period": "2026-Q1",
+            "start": "2026-01-01T00:00:00.000Z",
+            "end": "2026-04-01T00:00:00.000Z",
+            "netReturnPct": 0,
+            "trades": 0,
+            "winRatePct": 0,
+            "maxDrawdownPct": 0
+          },
+          {
+            "period": "2026-Q2",
+            "start": "2026-04-01T00:00:00.000Z",
+            "end": "2026-07-01T00:00:00.000Z",
+            "netReturnPct": 0,
+            "trades": 0,
+            "winRatePct": 0,
+            "maxDrawdownPct": 0
+          },
+          {
+            "period": "2026-Q3",
+            "start": "2026-07-01T00:00:00.000Z",
+            "end": "2026-10-01T00:00:00.000Z",
+            "netReturnPct": -1.42,
+            "trades": 1,
+            "winRatePct": 0,
+            "maxDrawdownPct": 1.38
+          },
+          {
+            "period": "2026-Q4",
+            "start": "2026-10-01T00:00:00.000Z",
+            "end": "2026-12-11T12:00:00.000Z",
+            "netReturnPct": 0,
+            "trades": 0,
+            "winRatePct": 0,
+            "maxDrawdownPct": 0
+          }
+        ]
+      }
+    },
+    "scout": {
+      "available": false,
+      "reason": "CoinGecko keeps no history of its trending or top-gainers lists, so Scout cannot be backtested honestly. Its practice record builds from the house agent's first day."
+    },
+    "buyAndHoldBtc": {
+      "note": "Reference only: holding 1 BTC-worth of the budget at 1×, no fees",
+      "fromPriceStart": {
+        "start": "2018-02-18T00:00:00.000Z",
+        "returnPct": 326.11,
+        "maxDrawdownPct": 77.18,
+        "quarters": [
+          {
+            "period": "2018-Q1",
+            "returnPct": -36.63,
+            "maxDrawdownPct": 42.89
+          },
+          {
+            "period": "2018-Q2",
+            "returnPct": -8.73,
+            "maxDrawdownPct": 40.52
+          },
+          {
+            "period": "2018-Q3",
+            "returnPct": 4.08,
+            "maxDrawdownPct": 29.41
+          },
+          {
+            "period": "2018-Q4",
+            "returnPct": -44.27,
+            "maxDrawdownPct": 56.23
+          },
+          {
+            "period": "2019-Q1",
+            "returnPct": 11.13,
+            "maxDrawdownPct": 17.01
+          },
+          {
+            "period": "2019-Q2",
+            "returnPct": 165.34,
+            "maxDrawdownPct": 21.93
+          },
+          {
+            "period": "2019-Q3",
+            "returnPct": -24.03,
+            "maxDrawdownPct": 40.47
+          },
+          {
+            "period": "2019-Q4",
+            "returnPct": -13.01,
+            "maxDrawdownPct": 34.84
+          },
+          {
+            "period": "2020-Q1",
+            "returnPct": -10.75,
+            "maxDrawdownPct": 57.21
+          },
+          {
+            "period": "2020-Q2",
+            "returnPct": 42.48,
+            "maxDrawdownPct": 14.87
+          },
+          {
+            "period": "2020-Q3",
+            "returnPct": 17.72,
+            "maxDrawdownPct": 20.13
+          },
+          {
+            "period": "2020-Q4",
+            "returnPct": 169.45,
+            "maxDrawdownPct": 14.09
+          },
+          {
+            "period": "2021-Q1",
+            "returnPct": 102.66,
+            "maxDrawdownPct": 29.24
+          },
+          {
+            "period": "2021-Q2",
+            "returnPct": -40.2,
+            "maxDrawdownPct": 54.86
+          },
+          {
+            "period": "2021-Q3",
+            "returnPct": 24.7,
+            "maxDrawdownPct": 23.47
+          },
+          {
+            "period": "2021-Q4",
+            "returnPct": 5.61,
+            "maxDrawdownPct": 33.39
+          },
+          {
+            "period": "2022-Q1",
+            "returnPct": -1.71,
+            "maxDrawdownPct": 30.74
+          },
+          {
+            "period": "2022-Q2",
+            "returnPct": -56.93,
+            "maxDrawdownPct": 62.37
+          },
+          {
+            "period": "2022-Q3",
+            "returnPct": -0.67,
+            "maxDrawdownPct": 26.29
+          },
+          {
+            "period": "2022-Q4",
+            "returnPct": -15.08,
+            "maxDrawdownPct": 26.86
+          },
+          {
+            "period": "2023-Q1",
+            "returnPct": 72.41,
+            "maxDrawdownPct": 21.18
+          },
+          {
+            "period": "2023-Q2",
+            "returnPct": 6.89,
+            "maxDrawdownPct": 19.6
+          },
+          {
+            "period": "2023-Q3",
+            "returnPct": -11.52,
+            "maxDrawdownPct": 21.03
+          },
+          {
+            "period": "2023-Q4",
+            "returnPct": 56.5,
+            "maxDrawdownPct": 8.49
+          },
+          {
+            "period": "2024-Q1",
+            "returnPct": 68.8,
+            "maxDrawdownPct": 20.58
+          },
+          {
+            "period": "2024-Q2",
+            "returnPct": -11.95,
+            "maxDrawdownPct": 21.49
+          },
+          {
+            "period": "2024-Q3",
+            "returnPct": 0.81,
+            "maxDrawdownPct": 28.24
+          },
+          {
+            "period": "2024-Q4",
+            "returnPct": 47.86,
+            "maxDrawdownPct": 15.1
+          },
+          {
+            "period": "2025-Q1",
+            "returnPct": -11.76,
+            "maxDrawdownPct": 28.55
+          },
+          {
+            "period": "2025-Q2",
+            "returnPct": 29.84,
+            "maxDrawdownPct": 14.27
+          },
+          {
+            "period": "2025-Q3",
+            "returnPct": 6.43,
+            "maxDrawdownPct": 13.17
+          },
+          {
+            "period": "2025-Q4",
+            "returnPct": -23.24,
+            "maxDrawdownPct": 34.82
+          },
+          {
+            "period": "2026-Q1",
+            "returnPct": -22.06,
+            "maxDrawdownPct": 35.56
+          },
+          {
+            "period": "2026-Q2",
+            "returnPct": -14.13,
+            "maxDrawdownPct": 29.55
+          },
+          {
+            "period": "2026-Q3",
+            "returnPct": 42.69,
+            "maxDrawdownPct": 7.75
+          },
+          {
+            "period": "2026-Q4",
+            "returnPct": -43.88,
+            "maxDrawdownPct": 52.34
+          }
+        ]
+      },
+      "fromCarryStart": {
+        "start": "2025-11-19T00:00:00.000Z",
+        "returnPct": -49.47,
+        "maxDrawdownPct": 57.6,
+        "quarters": [
+          {
+            "period": "2025-Q4",
+            "returnPct": -5.71,
+            "maxDrawdownPct": 11.47
+          },
+          {
+            "period": "2026-Q1",
+            "returnPct": -22.06,
+            "maxDrawdownPct": 35.56
+          },
+          {
+            "period": "2026-Q2",
+            "returnPct": -14.13,
+            "maxDrawdownPct": 29.55
+          },
+          {
+            "period": "2026-Q3",
+            "returnPct": 42.69,
+            "maxDrawdownPct": 7.75
+          },
+          {
+            "period": "2026-Q4",
+            "returnPct": -43.88,
+            "maxDrawdownPct": 52.34
+          }
+        ]
+      }
+    }
+  },
+  "riderDaily": {
+    "generatedAt": "2026-12-11T12:37:43.059Z",
+    "label": "Simulated on BTC, ETH and SOL daily prices, Feb 2018 to Dec 2026, after fees. Nearly half the gain came in 2021.",
+    "period": {
+      "start": "2018-02-01T00:00:00.000Z",
+      "end": "2026-12-11T00:00:00.000Z",
+      "days": 3235
+    },
+    "rules": {
+      "check": "once a day, on the closed 00:00 UTC daily candle",
+      "long": "close > EMA(50 days) and the 28-day return > 0",
+      "short": "close < EMA(50 days) and the 28-day return < 0",
+      "exit": "at the next daily close once the signal is no longer the same side; no take profit, no time stop",
+      "stop": "3× ATR(14 days), on every entry"
+    },
+    "assumptions": {
+      "budgetUsd": 1000,
+      "risk": 3,
+      "sizing": "fixed to the $1,000 budget (no compounding): 20% collateral at up to 3× per trade",
+      "safetyRule": "leverage = max(1, min(slider, market max, floor(0.6 / stop distance %))), same collateral; skipped when the stop is more than 60% away",
+      "liquidation": "isolated: the whole collateral is lost when the adverse move reaches 1/leverage − maintenance margin before the stop",
+      "maintenance": {
+        "BTC": {
+          "maintenanceMargin": 0.0125,
+          "source": "Phoenix: 50% of the initial margin at 40× = 1.25% of notional"
+        },
+        "ETH": {
+          "maintenanceMargin": 0.02,
+          "source": "Phoenix: 50% of the initial margin at 25× = 2% of notional"
+        },
+        "SOL": {
+          "maintenanceMargin": 0.02,
+          "source": "Phoenix: 50% of the initial margin at 25× = 2% of notional"
+        }
+      },
+      "markets": "BTC and ETH from the start; SOL once it has 60 daily candles",
+      "fees": "3.5 bps taker + builder fee 0 bps, on entry and exit",
+      "funding": "Phoenix's hourly funding summed over each day held, where Phoenix has it (from Nov 2025); none before",
+      "fills": "entries and signal exits at the daily close; stops fill at the stop price on the day's high/low (no gap slippage); CoinGecko's aggregated spot, not Phoenix's mark",
+      "dailyLossCap": "checked at each daily close only (intraday swings are not seen)",
+      "cooldown": "a stop is taken as hit mid-day for the 2-hour cooldown",
+      "quarters": "trades counted in the quarter they closed; drawdown marked to market at daily closes inside the quarter",
+      "tuning": "none: rules fixed before the run, run once"
+    },
+    "dataSource": "CoinGecko Pro /coins/{id}/ohlc/range daily (USD, aggregated spot; candle stamped at its close) for prices; Phoenix /v1/funding/{symbol}/rates for hourly funding",
+    "dataQuality": {
+      "BTC": {
+        "candles": 3481,
+        "first": "2017-05-31T00:00:00.000Z",
+        "last": "2026-12-10T00:00:00.000Z",
+        "missingDays": 0,
+        "fundingPrints": 9310,
+        "fundingFrom": "2025-11-18T03:00:00.000Z"
+      },
+      "ETH": {
+        "candles": 3480,
+        "first": "2017-05-31T00:00:00.000Z",
+        "last": "2026-12-10T00:00:00.000Z",
+        "missingDays": 1,
+        "fundingPrints": 9310,
+        "fundingFrom": "2025-11-18T03:00:00.000Z"
+      },
+      "SOL": {
+        "candles": 2435,
+        "first": "2020-04-10T00:00:00.000Z",
+        "last": "2026-12-10T00:00:00.000Z",
+        "missingDays": 1,
+        "fundingPrints": 9310,
+        "fundingFrom": "2025-11-18T03:00:00.000Z"
+      }
+    },
+    "result": {
+      "netReturnPct": 1609.5,
+      "pnlUsd": 16094.98,
+      "trades": 611,
+      "winRatePct": 31.42,
+      "maxDrawdownPct": 33.79,
+      "feesUsd": 237.5,
+      "fundingUsd": -29.45,
+      "exits": {
+        "stop": 11,
+        "signal": 597,
+        "run_ended": 3
+      },
+      "skipped": {
+        "stop_too_wide": 15
+      },
+      "liquidations": 0,
+      "entriesByLeverage": {
+        "2x": 110,
+        "3x": 471,
+        "1x": 30
+      },
+      "dailyLossPauses": 106,
+      "byMarket": {
+        "ETH": {
+          "trades": 222,
+          "pnlUsd": 3966.82
+        },
+        "BTC": {
+          "trades": 232,
+          "pnlUsd": 3392.24
+        },
+        "SOL": {
+          "trades": 157,
+          "pnlUsd": 8735.88
+        }
+      }
+    },
+    "quarterSummary": {
+      "quarters": 36,
+      "positive": 24,
+      "negative": 12,
+      "flat": 0,
+      "best": {
+        "period": "2021-Q1",
+        "start": "2021-01-01T00:00:00.000Z",
+        "end": "2021-04-01T00:00:00.000Z",
+        "netReturnPct": 555.06,
+        "trades": 10,
+        "winRatePct": 70,
+        "maxDrawdownPct": 12.17
+      },
+      "worst": {
+        "period": "2024-Q3",
+        "start": "2024-07-01T00:00:00.000Z",
+        "end": "2024-10-01T00:00:00.000Z",
+        "netReturnPct": -38.57,
+        "trades": 27,
+        "winRatePct": 29.63,
+        "maxDrawdownPct": 4
+      }
+    },
+    "quarters": [
+      {
+        "period": "2018-Q1",
+        "start": "2018-02-01T00:00:00.000Z",
+        "end": "2018-04-01T00:00:00.000Z",
+        "netReturnPct": -18.86,
+        "trades": 9,
+        "winRatePct": 22.22,
+        "maxDrawdownPct": 29.09
+      },
+      {
+        "period": "2018-Q2",
+        "start": "2018-04-01T00:00:00.000Z",
+        "end": "2018-07-01T00:00:00.000Z",
+        "netReturnPct": 11.12,
+        "trades": 5,
+        "winRatePct": 60,
+        "maxDrawdownPct": 22.25
+      },
+      {
+        "period": "2018-Q3",
+        "start": "2018-07-01T00:00:00.000Z",
+        "end": "2018-10-01T00:00:00.000Z",
+        "netReturnPct": -3.65,
+        "trades": 14,
+        "winRatePct": 21.43,
+        "maxDrawdownPct": 9.15
+      },
+      {
+        "period": "2018-Q4",
+        "start": "2018-10-01T00:00:00.000Z",
+        "end": "2019-01-01T00:00:00.000Z",
+        "netReturnPct": 58.18,
+        "trades": 14,
+        "winRatePct": 35.71,
+        "maxDrawdownPct": 15.07
+      },
+      {
+        "period": "2019-Q1",
+        "start": "2019-01-01T00:00:00.000Z",
+        "end": "2019-04-01T00:00:00.000Z",
+        "netReturnPct": -17.13,
+        "trades": 16,
+        "winRatePct": 25,
+        "maxDrawdownPct": 17.33
+      },
+      {
+        "period": "2019-Q2",
+        "start": "2019-04-01T00:00:00.000Z",
+        "end": "2019-07-01T00:00:00.000Z",
+        "netReturnPct": 93.74,
+        "trades": 5,
+        "winRatePct": 80,
+        "maxDrawdownPct": 13.05
+      },
+      {
+        "period": "2019-Q3",
+        "start": "2019-07-01T00:00:00.000Z",
+        "end": "2019-10-01T00:00:00.000Z",
+        "netReturnPct": -23.89,
+        "trades": 19,
+        "winRatePct": 26.32,
+        "maxDrawdownPct": 20.68
+      },
+      {
+        "period": "2019-Q4",
+        "start": "2019-10-01T00:00:00.000Z",
+        "end": "2020-01-01T00:00:00.000Z",
+        "netReturnPct": -13.92,
+        "trades": 16,
+        "winRatePct": 31.25,
+        "maxDrawdownPct": 14.81
+      },
+      {
+        "period": "2020-Q1",
+        "start": "2020-01-01T00:00:00.000Z",
+        "end": "2020-04-01T00:00:00.000Z",
+        "netReturnPct": 25.14,
+        "trades": 6,
+        "winRatePct": 50,
+        "maxDrawdownPct": 16.77
+      },
+      {
+        "period": "2020-Q2",
+        "start": "2020-04-01T00:00:00.000Z",
+        "end": "2020-07-01T00:00:00.000Z",
+        "netReturnPct": 25.47,
+        "trades": 15,
+        "winRatePct": 40,
+        "maxDrawdownPct": 9.3
+      },
+      {
+        "period": "2020-Q3",
+        "start": "2020-07-01T00:00:00.000Z",
+        "end": "2020-10-01T00:00:00.000Z",
+        "netReturnPct": 140.86,
+        "trades": 19,
+        "winRatePct": 15.79,
+        "maxDrawdownPct": 32.94
+      },
+      {
+        "period": "2020-Q4",
+        "start": "2020-10-01T00:00:00.000Z",
+        "end": "2021-01-01T00:00:00.000Z",
+        "netReturnPct": -12.62,
+        "trades": 12,
+        "winRatePct": 25,
+        "maxDrawdownPct": 6.05
+      },
+      {
+        "period": "2021-Q1",
+        "start": "2021-01-01T00:00:00.000Z",
+        "end": "2021-04-01T00:00:00.000Z",
+        "netReturnPct": 555.06,
+        "trades": 10,
+        "winRatePct": 70,
+        "maxDrawdownPct": 12.17
+      },
+      {
+        "period": "2021-Q2",
+        "start": "2021-04-01T00:00:00.000Z",
+        "end": "2021-07-01T00:00:00.000Z",
+        "netReturnPct": 61.05,
+        "trades": 22,
+        "winRatePct": 31.82,
+        "maxDrawdownPct": 8.51
+      },
+      {
+        "period": "2021-Q3",
+        "start": "2021-07-01T00:00:00.000Z",
+        "end": "2021-10-01T00:00:00.000Z",
+        "netReturnPct": 23.62,
+        "trades": 15,
+        "winRatePct": 40,
+        "maxDrawdownPct": 7.29
+      },
+      {
+        "period": "2021-Q4",
+        "start": "2021-10-01T00:00:00.000Z",
+        "end": "2022-01-01T00:00:00.000Z",
+        "netReturnPct": 121.66,
+        "trades": 21,
+        "winRatePct": 42.86,
+        "maxDrawdownPct": 5.42
+      },
+      {
+        "period": "2022-Q1",
+        "start": "2022-01-01T00:00:00.000Z",
+        "end": "2022-04-01T00:00:00.000Z",
+        "netReturnPct": 10.04,
+        "trades": 20,
+        "winRatePct": 25,
+        "maxDrawdownPct": 4.93
+      },
+      {
+        "period": "2022-Q2",
+        "start": "2022-04-01T00:00:00.000Z",
+        "end": "2022-07-01T00:00:00.000Z",
+        "netReturnPct": 31.25,
+        "trades": 10,
+        "winRatePct": 50,
+        "maxDrawdownPct": 3.9
+      },
+      {
+        "period": "2022-Q3",
+        "start": "2022-07-01T00:00:00.000Z",
+        "end": "2022-10-01T00:00:00.000Z",
+        "netReturnPct": 32.96,
+        "trades": 23,
+        "winRatePct": 30.43,
+        "maxDrawdownPct": 2.49
+      },
+      {
+        "period": "2022-Q4",
+        "start": "2022-10-01T00:00:00.000Z",
+        "end": "2023-01-01T00:00:00.000Z",
+        "netReturnPct": -3.25,
+        "trades": 25,
+        "winRatePct": 32,
+        "maxDrawdownPct": 2.03
+      },
+      {
+        "period": "2023-Q1",
+        "start": "2023-01-01T00:00:00.000Z",
+        "end": "2023-04-01T00:00:00.000Z",
+        "netReturnPct": 41.59,
+        "trades": 21,
+        "winRatePct": 38.1,
+        "maxDrawdownPct": 2.94
+      },
+      {
+        "period": "2023-Q2",
+        "start": "2023-04-01T00:00:00.000Z",
+        "end": "2023-07-01T00:00:00.000Z",
+        "netReturnPct": -16.89,
+        "trades": 26,
+        "winRatePct": 19.23,
+        "maxDrawdownPct": 3.64
+      },
+      {
+        "period": "2023-Q3",
+        "start": "2023-07-01T00:00:00.000Z",
+        "end": "2023-10-01T00:00:00.000Z",
+        "netReturnPct": 28.89,
+        "trades": 18,
+        "winRatePct": 27.78,
+        "maxDrawdownPct": 1.7
+      },
+      {
+        "period": "2023-Q4",
+        "start": "2023-10-01T00:00:00.000Z",
+        "end": "2024-01-01T00:00:00.000Z",
+        "netReturnPct": -3.27,
+        "trades": 4,
+        "winRatePct": 0,
+        "maxDrawdownPct": 3.89
+      },
+      {
+        "period": "2024-Q1",
+        "start": "2024-01-01T00:00:00.000Z",
+        "end": "2024-04-01T00:00:00.000Z",
+        "netReturnPct": 271.06,
+        "trades": 16,
+        "winRatePct": 31.25,
+        "maxDrawdownPct": 4.69
+      },
+      {
+        "period": "2024-Q2",
+        "start": "2024-04-01T00:00:00.000Z",
+        "end": "2024-07-01T00:00:00.000Z",
+        "netReturnPct": 41.55,
+        "trades": 27,
+        "winRatePct": 33.33,
+        "maxDrawdownPct": 2.83
+      },
+      {
+        "period": "2024-Q3",
+        "start": "2024-07-01T00:00:00.000Z",
+        "end": "2024-10-01T00:00:00.000Z",
+        "netReturnPct": -38.57,
+        "trades": 27,
+        "winRatePct": 29.63,
+        "maxDrawdownPct": 4
+      },
+      {
+        "period": "2024-Q4",
+        "start": "2024-10-01T00:00:00.000Z",
+        "end": "2025-01-01T00:00:00.000Z",
+        "netReturnPct": 51.84,
+        "trades": 19,
+        "winRatePct": 21.05,
+        "maxDrawdownPct": 1.7
+      },
+      {
+        "period": "2025-Q1",
+        "start": "2025-01-01T00:00:00.000Z",
+        "end": "2025-04-01T00:00:00.000Z",
+        "netReturnPct": -4.49,
+        "trades": 18,
+        "winRatePct": 27.78,
+        "maxDrawdownPct": 1.18
+      },
+      {
+        "period": "2025-Q2",
+        "start": "2025-04-01T00:00:00.000Z",
+        "end": "2025-07-01T00:00:00.000Z",
+        "netReturnPct": 29.18,
+        "trades": 19,
+        "winRatePct": 42.11,
+        "maxDrawdownPct": 1.9
+      },
+      {
+        "period": "2025-Q3",
+        "start": "2025-07-01T00:00:00.000Z",
+        "end": "2025-10-01T00:00:00.000Z",
+        "netReturnPct": 1.73,
+        "trades": 27,
+        "winRatePct": 18.52,
+        "maxDrawdownPct": 2.15
+      },
+      {
+        "period": "2025-Q4",
+        "start": "2025-10-01T00:00:00.000Z",
+        "end": "2026-01-01T00:00:00.000Z",
+        "netReturnPct": 11.14,
+        "trades": 14,
+        "winRatePct": 42.86,
+        "maxDrawdownPct": 1.74
+      },
+      {
+        "period": "2026-Q1",
+        "start": "2026-01-01T00:00:00.000Z",
+        "end": "2026-04-01T00:00:00.000Z",
+        "netReturnPct": 8.36,
+        "trades": 29,
+        "winRatePct": 24.14,
+        "maxDrawdownPct": 2.07
+      },
+      {
+        "period": "2026-Q2",
+        "start": "2026-04-01T00:00:00.000Z",
+        "end": "2026-07-01T00:00:00.000Z",
+        "netReturnPct": -5.76,
+        "trades": 13,
+        "winRatePct": 30.77,
+        "maxDrawdownPct": 1.14
+      },
+      {
+        "period": "2026-Q3",
+        "start": "2026-07-01T00:00:00.000Z",
+        "end": "2026-10-01T00:00:00.000Z",
+        "netReturnPct": 4.36,
+        "trades": 24,
+        "winRatePct": 25,
+        "maxDrawdownPct": 2.05
+      },
+      {
+        "period": "2026-Q4",
+        "start": "2026-10-01T00:00:00.000Z",
+        "end": "2026-12-11T00:00:00.000Z",
+        "netReturnPct": 91.94,
+        "trades": 13,
+        "winRatePct": 53.85,
+        "maxDrawdownPct": 1.73
+      }
+    ],
+    "years": {
+      "2018": {
+        "netReturnPct": 46.8,
+        "trades": 42
+      },
+      "2019": {
+        "netReturnPct": 38.81,
+        "trades": 56
+      },
+      "2020": {
+        "netReturnPct": 178.84,
+        "trades": 52
+      },
+      "2021": {
+        "netReturnPct": 761.4,
+        "trades": 68
+      },
+      "2022": {
+        "netReturnPct": 71.01,
+        "trades": 78
+      },
+      "2023": {
+        "netReturnPct": 50.32,
+        "trades": 69
+      },
+      "2024": {
+        "netReturnPct": 325.87,
+        "trades": 89
+      },
+      "2025": {
+        "netReturnPct": 37.56,
+        "trades": 78
+      },
+      "2026": {
+        "netReturnPct": 98.9,
+        "trades": 79
+      }
+    },
+    "byCoinYear": {
+      "ETH": {
+        "2018": 64.47,
+        "2019": -5.49,
+        "2020": 48.34,
+        "2021": 188.69,
+        "2022": 13.36,
+        "2023": -0.33,
+        "2024": 13.23,
+        "2025": 45.95,
+        "2026": 28.48
+      },
+      "BTC": {
+        "2018": -17.68,
+        "2019": 44.3,
+        "2020": 22.4,
+        "2021": 167.5,
+        "2022": 9.26,
+        "2023": 23.23,
+        "2024": 56.58,
+        "2025": 1.72,
+        "2026": 31.92
+      },
+      "SOL": {
+        "2020": 108.11,
+        "2021": 405.21,
+        "2022": 48.39,
+        "2023": 27.42,
+        "2024": 256.07,
+        "2025": -10.12,
+        "2026": 38.51
+      }
+    },
+    "share2021Pct": 47.31,
+    "buyAndHoldBtc": {
+      "note": "Reference only: the budget in BTC at 1×, no fees",
+      "start": "2018-02-01T00:00:00.000Z",
+      "end": "2026-12-11T00:00:00.000Z",
+      "returnPct": 369.47,
+      "maxDrawdownPct": 76.72,
+      "quarters": [
+        {
+          "period": "2018-Q1",
+          "returnPct": -30.18,
+          "maxDrawdownPct": 40.04
+        },
+        {
+          "period": "2018-Q2",
+          "returnPct": -8.73,
+          "maxDrawdownPct": 39.79
+        },
+        {
+          "period": "2018-Q3",
+          "returnPct": 4.08,
+          "maxDrawdownPct": 26.78
+        },
+        {
+          "period": "2018-Q4",
+          "returnPct": -44.27,
+          "maxDrawdownPct": 51.7
+        },
+        {
+          "period": "2019-Q1",
+          "returnPct": 11.13,
+          "maxDrawdownPct": 15.44
+        },
+        {
+          "period": "2019-Q2",
+          "returnPct": 165.34,
+          "maxDrawdownPct": 16.22
+        },
+        {
+          "period": "2019-Q3",
+          "returnPct": -24.03,
+          "maxDrawdownPct": 35.71
+        },
+        {
+          "period": "2019-Q4",
+          "returnPct": -13.01,
+          "maxDrawdownPct": 30.26
+        },
+        {
+          "period": "2020-Q1",
+          "returnPct": -10.75,
+          "maxDrawdownPct": 51.28
+        },
+        {
+          "period": "2020-Q2",
+          "returnPct": 42.48,
+          "maxDrawdownPct": 13.6
+        },
+        {
+          "period": "2020-Q3",
+          "returnPct": 17.72,
+          "maxDrawdownPct": 17.5
+        },
+        {
+          "period": "2020-Q4",
+          "returnPct": 169.45,
+          "maxDrawdownPct": 10.23
+        },
+        {
+          "period": "2021-Q1",
+          "returnPct": 102.66,
+          "maxDrawdownPct": 25.41
+        },
+        {
+          "period": "2021-Q2",
+          "returnPct": -40.2,
+          "maxDrawdownPct": 50.12
+        },
+        {
+          "period": "2021-Q3",
+          "returnPct": 24.7,
+          "maxDrawdownPct": 23.42
+        },
+        {
+          "period": "2021-Q4",
+          "returnPct": 5.61,
+          "maxDrawdownPct": 31.5
+        },
+        {
+          "period": "2022-Q1",
+          "returnPct": -1.71,
+          "maxDrawdownPct": 26.43
+        },
+        {
+          "period": "2022-Q2",
+          "returnPct": -56.93,
+          "maxDrawdownPct": 59.15
+        },
+        {
+          "period": "2022-Q3",
+          "returnPct": -0.67,
+          "maxDrawdownPct": 24.12
+        },
+        {
+          "period": "2022-Q4",
+          "returnPct": -15.08,
+          "maxDrawdownPct": 26.03
+        },
+        {
+          "period": "2023-Q1",
+          "returnPct": 72.41,
+          "maxDrawdownPct": 18.53
+        },
+        {
+          "period": "2023-Q2",
+          "returnPct": 6.89,
+          "maxDrawdownPct": 17.59
+        },
+        {
+          "period": "2023-Q3",
+          "returnPct": -11.52,
+          "maxDrawdownPct": 20.08
+        },
+        {
+          "period": "2023-Q4",
+          "returnPct": 56.5,
+          "maxDrawdownPct": 6.79
+        },
+        {
+          "period": "2024-Q1",
+          "returnPct": 68.8,
+          "maxDrawdownPct": 15.83
+        },
+        {
+          "period": "2024-Q2",
+          "returnPct": -11.95,
+          "maxDrawdownPct": 18.61
+        },
+        {
+          "period": "2024-Q3",
+          "returnPct": 0.81,
+          "maxDrawdownPct": 20.98
+        },
+        {
+          "period": "2024-Q4",
+          "returnPct": 47.86,
+          "maxDrawdownPct": 12.68
+        },
+        {
+          "period": "2025-Q1",
+          "returnPct": -11.76,
+          "maxDrawdownPct": 25.8
+        },
+        {
+          "period": "2025-Q2",
+          "returnPct": 29.84,
+          "maxDrawdownPct": 10.45
+        },
+        {
+          "period": "2025-Q3",
+          "returnPct": 6.43,
+          "maxDrawdownPct": 12.39
+        },
+        {
+          "period": "2025-Q4",
+          "returnPct": -23.24,
+          "maxDrawdownPct": 32.13
+        },
+        {
+          "period": "2026-Q1",
+          "returnPct": -22.06,
+          "maxDrawdownPct": 35.09
+        },
+        {
+          "period": "2026-Q2",
+          "returnPct": -14.13,
+          "maxDrawdownPct": 28.59
+        },
+        {
+          "period": "2026-Q3",
+          "returnPct": 42.69,
+          "maxDrawdownPct": 6.98
+        },
+        {
+          "period": "2026-Q4",
+          "returnPct": -43.89,
+          "maxDrawdownPct": 50.25
+        }
+      ]
+    }
+  }
+}

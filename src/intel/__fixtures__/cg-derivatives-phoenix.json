@@ -1,0 +1,71 @@
+{
+ "name": "Phoenix",
+ "tickers": [
+  {
+   "symbol": "AAPL",
+   "base": "AAPL",
+   "target": "USDC",
+   "coin_id": null,
+   "contract_type": "perpetual",
+   "last": 342.31,
+   "index": 342.1,
+   "index_basis_percentage": -0.061,
+   "funding_rate": 0.001,
+   "open_interest_usd": 82863.54387,
+   "h24_volume": 15.62,
+   "h24_percentage_change": -2.423,
+   "converted_volume": {
+    "usd": "5431.438595721828"
+   },
+   "converted_last": {
+    "usd": "342.1213826753745"
+   },
+   "last_traded": 1796935538,
+   "expired_at": null
+  },
+  {
+   "symbol": "BTC",
+   "base": "BTC",
+   "target": "USDC",
+   "coin_id": "bitcoin",
+   "contract_type": "perpetual",
+   "last": 47421,
+   "index": 47411,
+   "index_basis_percentage": -0.021,
+   "funding_rate": 0.001,
+   "open_interest_usd": 8639072.6114,
+   "h24_volume": 154.2435,
+   "h24_percentage_change": -5.198,
+   "converted_volume": {
+    "usd": "7515828.832208958"
+   },
+   "converted_last": {
+    "usd": "47394.87040357844"
+   },
+   "last_traded": 1796935538,
+   "expired_at": null
+  },
+  {
+   "symbol": "SOL",
+   "base": "SOL",
+   "target": "USDC",
+   "coin_id": "solana",
+   "contract_type": "perpetual",
+   "last": 59.08,
+   "index": 59.02,
+   "index_basis_percentage": -0.102,
+   "funding_rate": 0.001,
+   "open_interest_usd": 1635380.6969,
+   "h24_volume": 41830.12,
+   "h24_percentage_change": -4.153,
+   "converted_volume": {
+    "usd": "2521144.246788825"
+   },
+   "converted_last": {
+    "usd": "59.04744614081133"
+   },
+   "last_traded": 1796935538,
+   "expired_at": null
+  }
+ ]
+}

@@ -57,7 +57,10 @@ function hit(key: string, limit: number, windowMs: number, now: number): number 
  * Limit a route to [perIp] requests per window per IP and, if a wallet is
  * known (after auth), [perWallet] per wallet.
  */
-export function rateLimit(bucket: string, opts: { windowMs: number; perIp: number; perWallet?: number }) {
+export function rateLimit(
+    bucket: string,
+    opts: { windowMs: number; perIp: number; perWallet?: number; total?: number }
+) {
     return createMiddleware<{ Variables: { walletAddress?: string } }>(async (c, next) => {
         const now = Date.now();
         sweep(now);
@@ -66,6 +69,11 @@ export function rateLimit(bucket: string, opts: { windowMs: number; perIp: numbe
         const wallet = c.get("walletAddress");
         if (retryAfter === null && wallet && opts.perWallet) {
             retryAfter = hit(`${bucket}:w:${wallet}`, opts.perWallet, opts.windowMs, now);
+        }
+        // A cap across all callers, for routes that spend paid upstream calls:
+        // many IPs together can't run up the bill past it.
+        if (retryAfter === null && opts.total) {
+            retryAfter = hit(`${bucket}:all`, opts.total, opts.windowMs, now);
         }
         if (retryAfter !== null) {
             c.header("Retry-After", String(retryAfter));

@@ -23,6 +23,8 @@ export interface PlaceOrderParams {
     quantity: number;
     transferAmountUsdc?: number;
     stopLossPrice?: number;
+    /** On-chain take profit, set with the stop as the order's tpSl bracket. */
+    takeProfitPrice?: number;
     slippageBps?: number;
 }
 
@@ -45,6 +47,7 @@ export async function placeMarketOrder(
             quantity: params.quantity,
             transferAmountUsdc: params.transferAmountUsdc,
             stopLossPrice: params.stopLossPrice,
+            takeProfitPrice: params.takeProfitPrice,
             slippageBps: params.slippageBps,
         });
 

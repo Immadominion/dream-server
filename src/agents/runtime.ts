@@ -1,0 +1,123 @@
+/**
+ * Process-wide agent wiring: one engine, one runner loop, the roster.
+ *
+ * The runner only starts when AGENT_ENGINE_ENABLED is true (never under
+ * NODE_ENV=test). The live broker only exists when AGENT_LIVE_ENABLED is
+ * true, so without it no live order can be built or signed.
+ */
+
+import config from "../config.js";
+import db from "../db/index.js";
+import { enqueueAgentNotification } from "../engine/notification-events.js";
+import { coingecko } from "../intel/coingecko.js";
+import { phoenixApi } from "../intel/phoenix-api.js";
+import { logger } from "../logger.js";
+import { AgentEngine } from "./engine.js";
+import { PhoenixLiveBroker } from "./live.js";
+import { PhoenixAgentMarketData } from "./market-data.js";
+import { RosterService } from "./roster.js";
+import { PgAgentStore } from "./store.js";
+
+const log = logger.child({ module: "agent-runner" });
+
+export const agentStore = new PgAgentStore(db);
+export const agentMarketData = new PhoenixAgentMarketData(phoenixApi, coingecko);
+
+export const rosterService = new RosterService(agentStore, config.AGENT_BACKTEST_PATH);
+
+export const agentEngine = new AgentEngine({
+    store: agentStore,
+    market: agentMarketData,
+    live: config.AGENT_LIVE_ENABLED ? new PhoenixLiveBroker(phoenixApi) : null,
+    builderFeeBps: config.AGENT_BUILDER_FEE_BPS,
+    engineEnabled: config.AGENT_ENGINE_ENABLED,
+    // Practice first (Revision 1): the same gate the roster shows.
+    liveGate: (kind) => rosterService.liveGate(kind),
+    notify: (agent, event) =>
+        enqueueAgentNotification({
+            wallet: agent.ownerWallet,
+            agentId: agent.id,
+            agentName: agent.name,
+            eventId: event.id,
+            eventType: event.type,
+            text: event.text,
+            symbol: event.data.symbol ?? null,
+        }),
+});
+
+
+/** Singleton loop in the pattern of CopyOrchestrator. */
+export class AgentRunner {
+    private static instance: AgentRunner | null = null;
+    private interval: NodeJS.Timeout | null = null;
+    private ticking = false;
+    private kickTimer: NodeJS.Timeout | null = null;
+
+    private constructor(private readonly engine: AgentEngine) {}
+
+    static getInstance(): AgentRunner {
+        AgentRunner.instance ??= new AgentRunner(agentEngine);
+        return AgentRunner.instance;
+    }
+
+    get running(): boolean {
+        return this.interval !== null;
+    }
+
+    async start(intervalMs = config.AGENT_TICK_INTERVAL_MS): Promise<void> {
+        if (this.interval) return;
+        await this.engine.ensureHouseAgents();
+        this.interval = setInterval(() => void this.tickNow(), intervalMs);
+        log.info({ intervalMs, live: config.AGENT_LIVE_ENABLED, builderFeeBps: config.AGENT_BUILDER_FEE_BPS }, "agent runner started");
+        void this.tickNow();
+    }
+
+    stop(): void {
+        if (this.interval) clearInterval(this.interval);
+        if (this.kickTimer) clearTimeout(this.kickTimer);
+        this.interval = null;
+        this.kickTimer = null;
+        log.info("agent runner stopped");
+    }
+
+    /** Run a tick soon (after a new agent), coalescing bursts. */
+    kick(delayMs = 1_000): void {
+        if (!this.interval || this.kickTimer) return;
+        this.kickTimer = setTimeout(() => {
+            this.kickTimer = null;
+            void this.tickNow();
+        }, delayMs);
+        this.kickTimer.unref?.();
+    }
+
+    /** One tick; skipped while the previous one is still running. */
+    async tickNow(): Promise<void> {
+        if (this.ticking) return;
+        this.ticking = true;
+        const started = Date.now();
+        try {
+            const r = await this.engine.tick();
+            const line = { ...r, ms: Date.now() - started, coingeckoCalls: coingecko.calls };
+            if (r.errors > 0) log.warn(line, "agent tick done with errors");
+            else log.info(line, "agent tick done");
+        } catch (err) {
+            log.error({ err: err instanceof Error ? err.stack : String(err) }, "agent tick failed");
+        } finally {
+            this.ticking = false;
+        }
+    }
+}
+
+export const agentsWillRun = (): boolean => config.AGENT_ENGINE_ENABLED && config.NODE_ENV !== "test";
+
+export async function startAgents(): Promise<void> {
+    if (!agentsWillRun()) {
+        log.info("agent runner disabled (AGENT_ENGINE_ENABLED=false)");
+        return;
+    }
+    await AgentRunner.getInstance().start();
+}
+
+export function stopAgents(): void {
+    AgentRunner.getInstance().stop();
+}
