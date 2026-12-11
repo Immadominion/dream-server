@@ -12,7 +12,7 @@
 
 import type { VersionedTransaction } from "@solana/web3.js";
 import { logger } from "../logger.js";
-import { privySigner, SignerNotConfiguredError } from "../privy/privy-signer.js";
+import { privySigner, SignerBindingError, SignerNotConfiguredError } from "../privy/privy-signer.js";
 import { buildMarketOrder, type BuildMarketOrderParams, type BuiltOrder } from "./order-builder.js";
 import { assertSafePhoenixTransaction } from "./tx-guard.js";
 
@@ -104,7 +104,7 @@ export async function placeMarketOrder(
         };
     } catch (err) {
         const error = err instanceof Error ? err.message : String(err);
-        if (err instanceof SignerNotConfiguredError) {
+        if (err instanceof SignerNotConfiguredError || err instanceof SignerBindingError) {
             log.error({ authority: params.authority, symbol: params.symbol, error }, "order not sent");
             return { success: false, error, outcome: "not_sent" };
         }

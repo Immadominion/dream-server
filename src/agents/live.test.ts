@@ -1,3 +1,4 @@
+import { SignerBindingError } from "../privy/privy-signer.js";
 import type { VersionedTransaction } from "@solana/web3.js";
 import { describe, expect, it } from "vitest";
 import type { RawTraderState } from "../intel/phoenix-api.js";
@@ -64,6 +65,11 @@ describe("PhoenixLiveBroker", () => {
         });
         expect(await unsafe.b.open(order)).toEqual({ ok: false, error: "instruction for a program outside Phoenix", notSent: true });
         expect(unsafe.calls.sent).toBe(0);
+    });
+
+    it("treats a signer-binding refusal as not sent", async () => {
+        const refused = broker({ signAndSend: async () => Promise.reject(new SignerBindingError("server_signer_policy_mismatch")) });
+        expect(await refused.b.open(order)).toMatchObject({ ok: false, notSent: true });
     });
 
     it("confirms a signature from its status: confirmed, failed, or unknown when it doesn't settle", async () => {

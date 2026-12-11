@@ -31,6 +31,18 @@ export class SignerNotConfiguredError extends Error {
     }
 }
 
+/** The wallet's Dream signer is missing or not under the Phoenix policy: nothing was signed. */
+export class SignerBindingError extends Error {
+    constructor(readonly reason: string) {
+        super(`Automatic trading is not set up for this wallet (${reason})`);
+        this.name = "SignerBindingError";
+    }
+}
+
+/** A verified binding is trusted this long; a refusal is remembered for a minute. */
+const BINDING_OK_MS = 10 * 60_000;
+const BINDING_REFUSED_MS = 60_000;
+
 /** The fields of a Privy wallet the binding check reads. */
 export interface PrivyWalletInfo {
     address: string;
@@ -65,6 +77,7 @@ export class PrivyServerSigner {
 
     private readonly client: PrivyClient;
     private readonly authorizationKey: string;
+    private readonly bindings = new Map<string, { ok: boolean; reason: string; until: number }>();
 
     private constructor() {
         if (!config.PRIVY_APP_ID || !config.PRIVY_APP_SECRET) {
@@ -106,6 +119,10 @@ export class PrivyServerSigner {
         if (!this.isConfigured) {
             throw new SignerNotConfiguredError();
         }
+        // Sign only for a wallet whose Dream signer sits under the Phoenix
+        // policy, whenever it was registered. The fee payer is the owner
+        // (the signing guard enforces that).
+        await this.assertBinding(privyWalletId, transaction.message.staticAccountKeys[0]?.toBase58() ?? "");
 
         const result = await this.client.walletApi.solana.signAndSendTransaction({
             walletId: privyWalletId,
@@ -120,6 +137,21 @@ export class PrivyServerSigner {
             throw new Error("Privy did not return a transaction signature");
         }
         return signature;
+    }
+
+    private async assertBinding(privyWalletId: string, owner: string): Promise<void> {
+        const key = `${privyWalletId}:${owner}`;
+        const now = Date.now();
+        let known = this.bindings.get(key);
+        if (!known || known.until <= now) {
+            const res = await this.verifyWalletBinding(privyWalletId, owner);
+            known = res.ok
+                ? { ok: true, reason: "", until: now + BINDING_OK_MS }
+                : { ok: false, reason: res.reason, until: now + BINDING_REFUSED_MS };
+            this.bindings.set(key, known);
+            if (!res.ok) log.warn({ privyWalletId, owner, reason: res.reason }, "refused to sign: signer binding check failed");
+        }
+        if (!known.ok) throw new SignerBindingError(known.reason);
     }
 
     /** Read a wallet's address and signers from Privy. */

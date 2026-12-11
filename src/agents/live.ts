@@ -26,7 +26,7 @@ import { phoenixLimiter } from "../phoenix/limiter.js";
 import { buildMarketOrder } from "../phoenix/order-builder.js";
 import { closePosition } from "../phoenix/order-service.js";
 import { assertSafePhoenixTransaction } from "../phoenix/tx-guard.js";
-import { privySigner } from "../privy/privy-signer.js";
+import { privySigner, SignerBindingError, SignerNotConfiguredError } from "../privy/privy-signer.js";
 import type { BrokerResult, ChainAccount, ChainPosition, LiveBroker, TxStatus } from "./engine.js";
 
 const log = logger.child({ module: "agent-live" });
@@ -174,9 +174,11 @@ export class PhoenixLiveBroker implements LiveBroker {
             log.info({ clientId: p.clientId, symbol: p.symbol, txSignature }, "agent order sent");
             return { ok: true, txSignature };
         } catch (err) {
-            // Privy may or may not have broadcast it: the caller settles it from the chain.
             const error = err instanceof Error ? err.message : String(err);
             log.error({ clientId: p.clientId, symbol: p.symbol, error }, "agent order sign/send failed");
+            // Refused before signing: nothing left the server.
+            if (err instanceof SignerNotConfiguredError || err instanceof SignerBindingError) return { ok: false, error, notSent: true };
+            // Otherwise Privy may or may not have broadcast it: the caller settles it from the chain.
             return { ok: false, error };
         }
     }
