@@ -583,7 +583,11 @@ export const agentPositions = pgTable(
         symbol: text("symbol").notNull(),
         /** long | short */
         side: text("side").notNull(),
-        /** open | closed */
+        /**
+         * open | closed for practice. Live adds opening (written before the
+         * order is sent, until its signature is confirmed) and failed (the
+         * order never traded; its credit was refunded).
+         */
         status: text("status").notNull().default("open"),
         /** Notional at entry (collateral × leverage). */
         sizeUsd: doublePrecision("size_usd").notNull(),
@@ -622,7 +626,12 @@ export const agentPositions = pgTable(
         /** Realized P&L net of fees and funding (set on close). */
         pnlUsd: doublePrecision("pnl_usd"),
         openTx: text("open_tx"),
+        /** Last close signature sent for a live position (kept after it settles). */
         closeTx: text("close_tx"),
+        /** Live: the Phoenix trader account ("pdaIndex:subaccountIndex") holding it, once seen. */
+        traderAccount: text("trader_account"),
+        /** Live: when the close in flight was sent; null when no close is unsettled. */
+        closeSentAt: timestamp("close_sent_at", { withTimezone: true }),
     },
     (t) => [
         index("agent_positions_agent_status_idx").on(t.agentId, t.status),

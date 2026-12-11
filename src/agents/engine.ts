@@ -16,12 +16,19 @@
  * market order with an on-chain stop and take profit, signed by Privy); the
  * engine has no broker unless AGENT_LIVE_ENABLED is true, so nothing live can
  * be sent otherwise.
+ *
+ * Live money path: the candle is marked read, the credit taken and an
+ * "opening" row written before an order goes out; the row turns "open" only
+ * once its signature is confirmed, and "failed" (credit refunded) when the
+ * order provably never traded. Each live row is matched to the one Phoenix
+ * account it opened, and a close is never sent again while an earlier one
+ * could still land.
  */
 
 import { randomUUID } from "node:crypto";
 import { logger } from "../logger.js";
 import type { PhoenixMarketInfo } from "../intel/phoenix-api.js";
-import { cents } from "./format.js";
+import { cents, fmtUsd } from "./format.js";
 import { activeMarket, lastClosedDayStart, lastClosedStart, type AgentMarketData } from "./market-data.js";
 import {
     anchorBracket,
@@ -72,6 +79,13 @@ export const HOUSE_RISK = 3;
 const DEFAULT_TAKER_BPS = 3.5;
 /** A live position missing on chain this long after opening was closed by its bracket. */
 const LIVE_SETTLE_MS = 2 * 60_000;
+/** A confirmed open not yet seen in Phoenix's trader state gets this long before it counts as gone. */
+const UNSEEN_SETTLE_MS = 10 * 60_000;
+/**
+ * An order's blockhash expires about 90 seconds after it is built; a
+ * transaction not on chain this long after it was sent never will be.
+ */
+const TX_EXPIRE_MS = 3 * 60_000;
 /** The same skipped setup is reported at most once in this window. */
 const SKIP_DEDUPE_MS = 6 * HOUR_MS;
 
@@ -79,6 +93,9 @@ const SKIP_DEDUPE_MS = 6 * HOUR_MS;
 
 export type AgentErrorCode =
     | "budget_too_small"
+    | "budget_too_large"
+    | "insufficient_funds"
+    | "balance_unavailable"
     | "too_many_agents"
     | "needs_delegation"
     | "no_credits"
@@ -111,13 +128,28 @@ export interface ChainPosition {
     side: Side;
     size: number;
     entryPrice: number;
+    /** The Phoenix trader account holding it, "pdaIndex:subaccountIndex" (an isolated position sits alone in its own). */
+    account: string;
+}
+
+/** A fresh (uncached) read of the owner's Phoenix account. */
+export interface ChainAccount {
+    /** False when Phoenix has no trader account for the wallet yet. */
+    exists: boolean;
+    positions: ChainPosition[];
+    /** Collateral free for a new isolated position, USD. */
+    freeCollateralUsd: number;
 }
 
 export interface BrokerResult {
     ok: boolean;
     txSignature?: string;
     error?: string;
+    /** True when the order failed before it was signed: nothing can reach the chain. */
+    notSent?: boolean;
 }
+
+export type TxStatus = "confirmed" | "failed" | "unknown";
 
 export interface LiveBroker {
     open(p: {
@@ -130,10 +162,16 @@ export interface LiveBroker {
         stopPrice: number;
         /** Null: stop only (Rider). */
         takeProfitPrice: number | null;
+        /** The agent position row this order is for (logs). */
+        clientId: string;
     }): Promise<BrokerResult>;
-    close(p: { owner: string; privyWalletId: string; symbol: string; side: Side; quantity: number }): Promise<BrokerResult>;
-    /** The owner's open Phoenix positions, or null when they can't be read. */
-    positions(owner: string): Promise<ChainPosition[] | null>;
+    close(p: { owner: string; privyWalletId: string; symbol: string; side: Side; quantity: number; clientId: string }): Promise<BrokerResult>;
+    /** The owner's Phoenix account read fresh, or null when it can't be read. */
+    account(owner: string): Promise<ChainAccount | null>;
+    /** USDC in the owner's wallet, or null when it can't be read. */
+    walletUsdc(owner: string): Promise<number | null>;
+    /** A signature's outcome; waits up to `waitMs` (default: the broker's own wait) for it to settle. */
+    confirm(signature: string, opts?: { waitMs?: number }): Promise<TxStatus>;
 }
 
 // ── Engine ───────────────────────────────────────────────────────────────
@@ -143,7 +181,7 @@ export interface EngineDeps {
     market: AgentMarketData;
     /** Present only when AGENT_LIVE_ENABLED is true. */
     live: LiveBroker | null;
-    /** Push for opened / closed / proposal / paused (daily loss, credits) / ended. */
+    /** Push for opened / closed / proposal / paused (daily loss, credits, error) / ended. */
     notify: (agent: AgentRow, event: AgentEventJson) => Promise<void>;
     builderFeeBps: number;
     /** False while AGENT_ENGINE_ENABLED is off: new agents are refused. */
@@ -182,9 +220,53 @@ interface Plan {
     price: number;
 }
 
+type OpenOutcome = "opened" | "pending" | "failed" | "stop_too_wide" | "no_credits" | "held";
+type CloseOutcome = { status: "closed"; txSignature?: string; reason: CloseReason } | { status: "pending" } | { status: "gone" };
+
 /** Kinds that can be hired (Snap, "reversion", is retired: its code stays for old agents). */
 const isHireable = (k: string): k is RuleKind => (HIREABLE_KINDS as readonly string[]).includes(k);
 const isActive = (a: AgentRow) => a.status === "running" || a.status === "paused";
+/** Live rows that hold or may hold a Phoenix position. */
+const isLiveHeld = (p: AgentPositionRow) => p.status === "open" || p.status === "opening";
+
+/**
+ * The Phoenix position that is this row's own: in the account it was matched
+ * to, or, before that, one on its market and side that no other live row of
+ * the owner has claimed.
+ */
+function ownChainPosition(p: AgentPositionRow, account: ChainAccount, claimed: Set<string>): ChainPosition | null {
+    const sameTrade = (c: ChainPosition) => c.symbol === p.symbol && c.side === p.side;
+    if (p.traderAccount) return account.positions.find((c) => sameTrade(c) && c.account === p.traderAccount) ?? null;
+    return account.positions.find((c) => sameTrade(c) && !claimed.has(c.account)) ?? null;
+}
+
+/** Match a row to its Phoenix position the first time it is seen; keep its entry price current. */
+function chainPatch(p: AgentPositionRow, c: ChainPosition): Partial<AgentPositionRow> {
+    const entry = c.entryPrice > 0 ? c.entryPrice : p.entryPrice;
+    if (!p.traderAccount) {
+        const quantity = c.size > 0 ? c.size : p.quantity;
+        const sizeUsd = quantity * entry;
+        return {
+            traderAccount: c.account,
+            entryPrice: entry,
+            quantity,
+            sizeUsd,
+            // The estimated entry fee, rescaled to the size that filled.
+            feesUsd: p.sizeUsd > 0 ? (p.feesUsd * sizeUsd) / p.sizeUsd : p.feesUsd,
+        };
+    }
+    return Math.abs(entry - p.entryPrice) > 1e-12 ? { entryPrice: entry } : {};
+}
+
+function assertBudget(budgetUsd: number): void {
+    if (!(budgetUsd >= LIMITS.minBudgetUsd)) {
+        throw new AgentError("budget_too_small", 400, `The budget must be at least $${LIMITS.minBudgetUsd}.`);
+    }
+    if (budgetUsd > LIMITS.maxBudgetUsd) {
+        throw new AgentError("budget_too_large", 400, `The budget can be at most ${fmtUsd(LIMITS.maxBudgetUsd)}.`);
+    }
+}
+
 const PUSH_TYPES = new Set<AgentEventType>(["opened", "closed", "proposal", "paused", "ended"]);
 
 export function takerBps(info: PhoenixMarketInfo | null): number {
@@ -199,6 +281,8 @@ export function maxLeverage(info: PhoenixMarketInfo | null): number {
 /** Net P&L of a position: realized when closed, else at `mark` (entry fee and funding included). */
 export function netPnl(p: AgentPositionRow, mark: number | null = p.lastMark): number {
     if (p.status === "closed") return p.pnlUsd ?? 0;
+    // A live order not yet confirmed, or one that never traded, has no P&L.
+    if (p.status !== "open") return 0;
     const m = mark ?? p.entryPrice;
     return pricePnl(p.side as Side, p.quantity, p.entryPrice, m) - p.feesUsd + p.fundingUsd;
 }
@@ -325,9 +409,7 @@ export class AgentEngine {
         if (!isHireable(input.kind)) {
             throw new AgentError("invalid_request", 400, "Pick Rider (trend), Scout (scout) or Carry (carry). Shadow is set up from Copy.");
         }
-        if (!(input.budgetUsd >= LIMITS.minBudgetUsd)) {
-            throw new AgentError("budget_too_small", 400, `The budget must be at least $${LIMITS.minBudgetUsd}.`);
-        }
+        assertBudget(input.budgetUsd);
         const active = (await this.store.ownerAgents(owner)).filter(isActive).length;
         if (active >= LIMITS.maxActiveAgents) {
             throw new AgentError("too_many_agents", 409, `You can run up to ${LIMITS.maxActiveAgents} agents at once. Stop one first.`);
@@ -335,6 +417,7 @@ export class AgentEngine {
         if (input.mode === "live") {
             await this.assertRecordAllowsLive(input.kind);
             await this.assertLiveAllowed(owner);
+            await this.assertFundsCover(owner, input.budgetUsd, 0);
         }
 
         const now = this.now();
@@ -385,14 +468,41 @@ export class AgentEngine {
         }
     }
 
+    /** Live: the budget not yet in positions must fit in the owner's free Phoenix collateral plus wallet USDC. */
+    private async assertFundsCover(owner: string, budgetUsd: number, committedUsd: number): Promise<void> {
+        const broker = this.deps.live;
+        if (!broker) return;
+        const account = await this.accountSafe(owner);
+        if (!account) {
+            throw new AgentError("balance_unavailable", 503, "I couldn't check your Phoenix balance just now. Try again in a minute.");
+        }
+        const wallet = await broker.walletUsdc(owner).catch(() => null);
+        const available = account.freeCollateralUsd + (wallet ?? 0);
+        const need = budgetUsd - committedUsd;
+        if (need > available + 1e-6) {
+            const where = wallet === null ? "Your Phoenix account has" : "Your Phoenix account and wallet have";
+            throw new AgentError(
+                "insufficient_funds",
+                409,
+                `${where} ${fmtUsd(available)} free, short of the ${fmtUsd(need)} this budget needs. Add funds or lower the budget.`
+            );
+        }
+    }
+
+    /** Collateral this agent has in live orders and positions. */
+    private async committedUsd(agent: AgentRow): Promise<number> {
+        return (await this.store.positions([agent.id])).filter(isLiveHeld).reduce((s, p) => s + p.collateralUsd, 0);
+    }
+
     patch(owner: string, id: string, input: PatchInput): Promise<AgentJson> {
         return this.withLock(id, async () => {
             const agent = await this.owned(owner, id);
             if (!isActive(agent)) throw new AgentError("invalid_state", 409, `This agent has ${agent.status === "ended" ? "ended" : "stopped"}.`);
             const patch: Partial<AgentRow> = {};
             if (input.budgetUsd !== undefined) {
-                if (!(input.budgetUsd >= LIMITS.minBudgetUsd)) {
-                    throw new AgentError("budget_too_small", 400, `The budget must be at least $${LIMITS.minBudgetUsd}.`);
+                assertBudget(input.budgetUsd);
+                if (agent.mode === "live" && input.budgetUsd > agent.budgetUsd) {
+                    await this.assertFundsCover(owner, input.budgetUsd, await this.committedUsd(agent));
                 }
                 patch.budgetUsd = input.budgetUsd;
             }
@@ -424,7 +534,10 @@ export class AgentEngine {
             const agent = await this.owned(owner, id);
             if (!isActive(agent)) throw new AgentError("invalid_state", 409, "This agent is no longer running.");
             if (agent.status === "running") return this.toJson(agent);
-            if (agent.mode === "live") await this.assertLiveAllowed(owner);
+            if (agent.mode === "live") {
+                await this.assertLiveAllowed(owner);
+                await this.assertFundsCover(owner, agent.budgetUsd, await this.committedUsd(agent));
+            }
             const positions = await this.store.positions([agent.id]);
             const loss = -positions.reduce((s, p) => s + pnlToday(p, this.now()), 0);
             const cap = dailyLossCapUsd(agent.budgetUsd, agent.risk);
@@ -441,10 +554,16 @@ export class AgentEngine {
         return this.withLock(id, async () => {
             const agent = await this.owned(owner, id);
             if (!isActive(agent)) throw new AgentError("invalid_state", 409, "This agent is no longer running.");
-            const positions = await this.store.positions([agent.id]);
+            let positions = await this.store.positions([agent.id]);
             let closed = 0;
             if (closePositions) {
                 const markets = await this.marketsSafe();
+                const opening = positions.filter((x) => x.status === "opening");
+                if (agent.mode === "live" && opening.length > 0) {
+                    // An order confirmed meanwhile becomes a position this stop closes too.
+                    await this.settleOpenings(agent, opening, await this.accountSafe(agent.ownerWallet), { pause: false });
+                    positions = await this.store.positions([agent.id]);
+                }
                 for (const p of positions.filter((x) => x.status === "open")) {
                     const mark = (await this.markSafe(p.symbol)) ?? p.lastMark ?? p.entryPrice;
                     if (await this.closePosition(agent, p, mark, "user", activeMarket(markets, p.symbol), { quiet: true })) closed += 1;
@@ -470,6 +589,10 @@ export class AgentEngine {
             const ev = await this.pendingProposal(agent, eventId);
             if (agent.status !== "running") {
                 throw new AgentError("invalid_state", 409, "I'm paused, so I can't take this trade. Resume me first.");
+            }
+            if (agent.mode === "live") {
+                await this.assertRecordAllowsLive(agent.kind);
+                await this.assertLiveAllowed(owner);
             }
             const d = ev.data as EventData;
             const markets = await this.marketsSafe();
@@ -497,7 +620,10 @@ export class AgentEngine {
             }
             const opened = await this.openPosition(agent, info, plan);
             if (opened === "stop_too_wide") throw new AgentError("limit_reached", 409, T.skippedText(plan.symbol, plan.side, "stop_too_wide"));
+            if (opened === "held") throw new AgentError("limit_reached", 409, T.skippedText(plan.symbol, plan.side, "owner_holds"));
+            if (opened === "no_credits") throw new AgentError("no_credits", 402, "You're out of credits. Each live trade costs 1 credit.");
             if (opened === "failed") throw new AgentError("order_failed", 502, "The order didn't go through. Nothing was traded.");
+            // "pending": sent, and settled from Phoenix on the next ticks.
             const updated = await this.store.updateEvent(ev.id, { data: { ...d, proposalStatus: "approved" } });
             return eventJson(updated);
         });
@@ -584,7 +710,10 @@ export class AgentEngine {
 
     // ── The tick ─────────────────────────────────────────────────────────
 
-    /** One pass over every running or paused agent. Errors stay per agent. */
+    /**
+     * One pass over every running or paused agent, then over stopped or ended
+     * agents whose live orders are still settling. Errors stay per agent.
+     */
     async tick(): Promise<{ agents: number; errors: number }> {
         const agents = await this.store.activeAgents();
         let errors = 0;
@@ -596,7 +725,33 @@ export class AgentEngine {
                 log.error({ agentId: agent.id, kind: agent.kind, err: err instanceof Error ? err.stack : String(err) }, "agent tick failed");
             }
         }
+        if (this.deps.live) {
+            for (const agent of await this.store.unsettledLiveAgents()) {
+                try {
+                    await this.withLock(agent.id, () => this.settleFinished(agent.id));
+                } catch (err) {
+                    errors += 1;
+                    log.error({ agentId: agent.id, err: err instanceof Error ? err.stack : String(err) }, "settling a finished agent failed");
+                }
+            }
+        }
         return { agents: agents.length, errors };
+    }
+
+    /** A stopped or ended live agent: settle unconfirmed opens and closes, open nothing new. */
+    private async settleFinished(id: string): Promise<void> {
+        const agent = await this.store.getAgent(id);
+        if (!agent || isActive(agent) || agent.mode !== "live") return;
+        const rows = await this.store.positions([agent.id]);
+        const opening = rows.filter((p) => p.status === "opening");
+        if (opening.length > 0) await this.settleOpenings(agent, opening, await this.accountSafe(agent.ownerWallet), { pause: false });
+        const closing = rows.filter((p) => p.status === "open" && p.closeSentAt);
+        if (closing.length === 0) return;
+        const markets = await this.marketsSafe();
+        for (const p of closing) {
+            const mark = (await this.markSafe(p.symbol)) ?? p.lastMark ?? p.entryPrice;
+            await this.closePosition(agent, p, mark, (p.closeReason as CloseReason | null) ?? "user", activeMarket(markets, p.symbol), { quiet: true });
+        }
     }
 
     async tickAgent(id: string): Promise<void> {
@@ -615,6 +770,8 @@ export class AgentEngine {
         }
 
         await this.manageExits(agent, markets);
+        // Settling a live order may have paused it.
+        agent = (await this.store.getAgent(agent.id)) ?? agent;
 
         if (agent.endsAt && agent.endsAt.getTime() <= now) {
             await this.endRun(agent, markets);
@@ -652,10 +809,19 @@ export class AgentEngine {
     /** Update marks, accrue funding, and close on bracket, time stop or Carry's funding exit. */
     private async manageExits(agent: AgentRow, markets: PhoenixMarketInfo[]): Promise<void> {
         const now = this.now();
-        let open = (await this.store.positions([agent.id])).filter((p) => p.status === "open");
+        const rows = await this.store.positions([agent.id]);
+        let open = rows.filter((p) => p.status === "open");
+        if (agent.mode === "live") {
+            const opening = rows.filter((p) => p.status === "opening");
+            if (open.length === 0 && opening.length === 0) return;
+            const account = await this.accountSafe(agent.ownerWallet);
+            if (opening.length > 0) {
+                await this.settleOpenings(agent, opening, account);
+                open = (await this.store.positions([agent.id])).filter((p) => p.status === "open");
+            }
+            open = await this.syncLive(agent, open, account, markets);
+        }
         if (open.length === 0) return;
-
-        if (agent.mode === "live") open = await this.syncLive(agent, open, markets);
 
         for (const p of open) {
             const mark = await this.markSafe(p.symbol);
@@ -718,42 +884,57 @@ export class AgentEngine {
         }
     }
 
-    /** Live: positions gone from chain were closed by their on-chain bracket. */
-    private async syncLive(agent: AgentRow, open: AgentPositionRow[], markets: PhoenixMarketInfo[]): Promise<AgentPositionRow[]> {
-        const broker = this.deps.live;
-        if (!broker) return open;
-        const chain = await broker.positions(agent.ownerWallet).catch(() => null);
-        if (!chain) return open;
+    /**
+     * Live: keep each row matched to its own Phoenix position (the account it
+     * opened, never just the market). One gone from chain was closed by its
+     * on-chain bracket, or by a close we sent.
+     */
+    private async syncLive(
+        agent: AgentRow,
+        open: AgentPositionRow[],
+        account: ChainAccount | null,
+        markets: PhoenixMarketInfo[]
+    ): Promise<AgentPositionRow[]> {
+        // Unreadable, or no trader account at all: never close anything on a guess.
+        if (!account || !account.exists) return open;
+        const claimed = await this.claimedAccounts(agent.ownerWallet);
         const still: AgentPositionRow[] = [];
         for (const p of open) {
-            const onChain = chain.filter((c) => c.symbol === p.symbol && c.side === p.side);
-            if (onChain.length > 0) {
-                if (onChain.length === 1 && onChain[0]!.entryPrice > 0 && Math.abs(onChain[0]!.entryPrice - p.entryPrice) > 1e-12) {
-                    still.push(await this.store.updatePosition(p.id, { entryPrice: onChain[0]!.entryPrice }));
-                } else {
-                    still.push(p);
-                }
+            const own = ownChainPosition(p, account, claimed);
+            if (own) {
+                const patch = chainPatch(p, own);
+                if (patch.traderAccount) claimed.add(patch.traderAccount);
+                still.push(Object.keys(patch).length > 0 ? await this.store.updatePosition(p.id, patch) : p);
                 continue;
             }
-            if (this.now() - p.openedAt.getTime() < LIVE_SETTLE_MS) {
+            if (this.now() - p.openedAt.getTime() < (p.traderAccount ? LIVE_SETTLE_MS : UNSEEN_SETTLE_MS)) {
                 still.push(p);
                 continue;
             }
-            // Which side of the bracket fired: whichever the last mark is nearer.
-            const mark = (await this.markSafe(p.symbol)) ?? p.lastMark ?? p.entryPrice;
-            const tp = p.takeProfitPrice;
-            const reason: CloseReason = tp === null || Math.abs(mark - p.stopPrice) <= Math.abs(mark - tp) ? "stop" : "take_profit";
-            await this.closePosition(agent, p, reason === "stop" || tp === null ? p.stopPrice : tp, reason, activeMarket(markets, p.symbol), {
-                alreadyClosed: true,
-            });
+            await this.bookGone(agent, p, activeMarket(markets, p.symbol));
         }
         return still;
+    }
+
+    /** Book a live position that left the chain without a close of ours confirming it. */
+    private async bookGone(agent: AgentRow, p: AgentPositionRow, info: PhoenixMarketInfo | null): Promise<void> {
+        const mark = (await this.markSafe(p.symbol)) ?? p.lastMark ?? p.entryPrice;
+        if (p.closeSentAt) {
+            // The close we sent went through.
+            const reason = (p.closeReason as CloseReason | null) ?? "user";
+            await this.closePosition(agent, p, mark, reason, info, { alreadyClosed: true, txSignature: p.closeTx ?? undefined, quiet: reason === "user" });
+            return;
+        }
+        // Which side of the bracket fired: whichever the last mark is nearer.
+        const tp = p.takeProfitPrice;
+        const reason: CloseReason = tp === null || Math.abs(mark - p.stopPrice) <= Math.abs(mark - tp) ? "stop" : "take_profit";
+        await this.closePosition(agent, p, reason === "stop" || tp === null ? p.stopPrice : tp, reason, info, { alreadyClosed: true });
     }
 
     /**
      * Close a position at `price` and post the event. Live positions are closed
      * on Phoenix first unless `alreadyClosed` (the bracket did it). Returns
-     * false when a live close failed (the position stays open).
+     * false while a live close is not confirmed (the position stays open).
      */
     private async closePosition(
         agent: AgentRow,
@@ -761,32 +942,31 @@ export class AgentEngine {
         price: number,
         reason: CloseReason,
         info: PhoenixMarketInfo | null,
-        opts: { holdHours?: number; fundingPctPerHour?: number | null; trendChanged?: boolean; alreadyClosed?: boolean; quiet?: boolean } = {}
+        opts: {
+            holdHours?: number;
+            fundingPctPerHour?: number | null;
+            trendChanged?: boolean;
+            alreadyClosed?: boolean;
+            quiet?: boolean;
+            txSignature?: string;
+        } = {}
     ): Promise<boolean> {
         const now = this.now();
-        let txSignature: string | undefined;
+        let txSignature = opts.txSignature;
         if (agent.mode === "live" && !opts.alreadyClosed) {
-            const broker = this.deps.live;
-            const follower = await this.store.follower(agent.ownerWallet);
-            if (!broker || !follower) return false;
-            const res = await broker.close({
-                owner: agent.ownerWallet,
-                privyWalletId: follower.privyWalletId,
-                symbol: p.symbol,
-                side: p.side as Side,
-                quantity: p.quantity,
-            });
-            if (!res.ok) {
-                log.warn({ agentId: agent.id, symbol: p.symbol, error: res.error }, "live close failed");
-                await this.postOnce(agent, "error", `I couldn't close ${p.symbol} just now. Its stop is still in place, and I'll try again.`, { symbol: p.symbol }, HOUR_MS);
-                return false;
+            const res = await this.closeLive(agent, p, reason);
+            if (res.status === "pending") return false;
+            if (res.status === "gone") {
+                await this.bookGone(agent, p, info);
+                return true;
             }
             txSignature = res.txSignature;
+            reason = res.reason;
         }
         const side = p.side as Side;
         const exitFee = feeUsd(p.quantity * price, takerBps(info), this.deps.builderFeeBps);
         const pnl = pricePnl(side, p.quantity, p.entryPrice, price) - p.feesUsd - exitFee + p.fundingUsd;
-        await this.store.updatePosition(p.id, {
+        const closed = await this.store.transitionPosition(p.id, "open", {
             status: "closed",
             exitPrice: price,
             closedAt: new Date(now),
@@ -795,8 +975,10 @@ export class AgentEngine {
             pnlUsd: pnl,
             lastMark: price,
             lastMarkAt: new Date(now),
-            closeTx: txSignature ?? null,
+            closeTx: txSignature ?? p.closeTx ?? null,
+            closeSentAt: null,
         });
+        if (!closed) return true; // booked already (another tick or a user action)
         const text = T.closedText({
             symbol: p.symbol,
             side,
@@ -825,13 +1007,82 @@ export class AgentEngine {
         return true;
     }
 
+    /**
+     * Close a live position on Phoenix. A close in flight is settled first and
+     * never sent again until its signature failed or provably can't land. The
+     * owner's account is read fresh before any close, and only this row's own
+     * Phoenix position is closed, at its on-chain size.
+     */
+    private async closeLive(agent: AgentRow, p: AgentPositionRow, reason: CloseReason): Promise<CloseOutcome> {
+        const broker = this.deps.live;
+        const follower = await this.store.follower(agent.ownerWallet);
+        if (!broker || !follower) return { status: "pending" };
+        const now = this.now();
+        let inFlight = Boolean(p.closeSentAt);
+        const pendingReason = (p.closeReason as CloseReason | null) ?? reason;
+        if (inFlight) {
+            const status: TxStatus = p.closeTx ? await broker.confirm(p.closeTx, { waitMs: 0 }).catch(() => "unknown" as const) : "unknown";
+            if (status === "confirmed") return { status: "closed", txSignature: p.closeTx!, reason: pendingReason };
+            if (status === "unknown" && now - p.closeSentAt!.getTime() < TX_EXPIRE_MS) return { status: "pending" };
+            if (status === "failed") {
+                await this.store.updatePosition(p.id, { closeSentAt: null, closeReason: null });
+                inFlight = false;
+            }
+            // Unknown past the blockhash's life: it can no longer land; the account below decides.
+        }
+
+        const account = await this.accountSafe(agent.ownerWallet);
+        if (!account || !account.exists) {
+            await this.postOnce(agent, "error", T.closeErrorText(p.symbol), { symbol: p.symbol }, HOUR_MS);
+            return { status: "pending" };
+        }
+        const own = ownChainPosition(p, account, await this.claimedAccounts(agent.ownerWallet, p.id));
+        if (!own) {
+            if (inFlight) return { status: "closed", txSignature: p.closeTx ?? undefined, reason: pendingReason };
+            if (!p.traderAccount && now - p.openedAt.getTime() < UNSEEN_SETTLE_MS) return { status: "pending" };
+            return { status: "gone" };
+        }
+
+        // Still on chain, so nothing of ours closed it. Written before the close
+        // goes out: until this one settles, nothing sends another.
+        const sendReason = inFlight ? pendingReason : reason;
+        await this.store.updatePosition(p.id, { closeSentAt: new Date(now), closeTx: null, closeReason: sendReason });
+        const res = await broker.close({
+            owner: agent.ownerWallet,
+            privyWalletId: follower.privyWalletId,
+            symbol: p.symbol,
+            side: p.side as Side,
+            quantity: own.size,
+            clientId: p.id,
+        });
+        if (!res.txSignature) {
+            log.warn({ agentId: agent.id, positionId: p.id, symbol: p.symbol, error: res.error, notSent: res.notSent === true }, "live close failed");
+            if (res.notSent) {
+                await this.store.updatePosition(p.id, { closeSentAt: null, closeReason: null });
+                await this.postOnce(agent, "error", T.closeErrorText(p.symbol), { symbol: p.symbol }, HOUR_MS);
+            }
+            // Otherwise it may have gone out: settled from the chain on a later tick.
+            return { status: "pending" };
+        }
+        await this.store.updatePosition(p.id, { closeTx: res.txSignature });
+        const status = await broker.confirm(res.txSignature).catch(() => "unknown" as const);
+        if (status === "confirmed") return { status: "closed", txSignature: res.txSignature, reason: sendReason };
+        if (status === "failed") {
+            log.warn({ agentId: agent.id, positionId: p.id, symbol: p.symbol, txSignature: res.txSignature }, "live close failed on chain");
+            await this.store.updatePosition(p.id, { closeSentAt: null, closeReason: null });
+            await this.postOnce(agent, "error", T.closeErrorText(p.symbol), { symbol: p.symbol }, HOUR_MS);
+        }
+        return { status: "pending" };
+    }
+
     private async endRun(agent: AgentRow, markets: PhoenixMarketInfo[]): Promise<void> {
         for (const p of (await this.store.positions([agent.id])).filter((x) => x.status === "open")) {
             const mark = (await this.markSafe(p.symbol)) ?? p.lastMark ?? p.entryPrice;
             await this.closePosition(agent, p, mark, "run_ended", activeMarket(markets, p.symbol));
         }
         const after = await this.store.positions([agent.id]);
-        if (after.some((p) => p.status === "open")) return; // a live close failed; try again next tick
+        // A live close or open is not settled yet: the next tick looks again (and never resends a close in flight).
+        if (after.some(isLiveHeld)) return;
         const pnl = after.reduce((s, p) => s + netPnl(p), 0);
         const next = await this.store.updateAgent(agent.id, {
             status: "ended",
@@ -919,6 +1170,8 @@ export class AgentEngine {
             if (!decision) continue;
             const current = await this.store.getAgent(agent.id);
             if (!current || current.status !== "running") break;
+            // Marked read before anything trades on it: a failure after an order goes out never trades it twice.
+            await this.store.updateAgent(agent.id, { evalState: state });
             const keepGoing = await this.act(current, info, symbol, decision);
             if (!keepGoing) break;
         }
@@ -950,23 +1203,26 @@ export class AgentEngine {
             if (!decision) continue;
             const current = await this.store.getAgent(agent.id);
             if (!current || current.status !== "running") break;
+            // Marked read before anything trades on it (see evaluateEntries).
+            await this.store.updateAgent(agent.id, { evalState: state });
             const keepGoing = await this.act(current, info, symbol, decision);
             if (!keepGoing) break;
         }
         if (changed) await this.store.updateAgent(agent.id, { evalState: state });
     }
 
+    /** Every limit counts live orders still "opening" as positions; orders that never traded count for nothing. */
     private blockedBy(agent: AgentRow, positions: AgentPositionRow[], plan: Plan): LimitHit | null {
         const now = this.now();
         const dayStart = utcDayStart(now);
-        const open = positions.filter((p) => p.status === "open");
+        const open = positions.filter(isLiveHeld);
         const realized = positions.filter((p) => p.status === "closed").reduce((s, p) => s + (p.pnlUsd ?? 0), 0);
         const committed = open.reduce((s, p) => s + p.collateralUsd, 0);
         return entryBlockedBy({
             symbol: plan.symbol,
             now,
             open: open.map((p) => ({ symbol: p.symbol, collateralUsd: p.collateralUsd })),
-            opensToday: positions.filter((p) => p.openedAt.getTime() >= dayStart).length,
+            opensToday: positions.filter((p) => p.status !== "failed" && p.openedAt.getTime() >= dayStart).length,
             stops: positions
                 .filter((p) => p.closeReason === "stop" && p.closedAt)
                 .map((p) => ({ symbol: p.symbol, closedAt: p.closedAt!.getTime() })),
@@ -1004,6 +1260,7 @@ export class AgentEngine {
         plan.sizeUsd = safe.sizeUsd;
 
         if (agent.mode === "live") {
+            // A quick look before proposing; the credit itself is taken atomically when the order is placed.
             const follower = await this.store.follower(agent.ownerWallet);
             if (!follower || follower.points <= 0) {
                 const reason: PausedReason = follower ? "no_credits" : "error";
@@ -1038,8 +1295,7 @@ export class AgentEngine {
             return true;
         }
 
-        await this.openPosition(agent, info, plan);
-        return true;
+        return (await this.openPosition(agent, info, plan)) !== "no_credits";
     }
 
     /** One "skipped" line per market per dedupe window. */
@@ -1055,7 +1311,7 @@ export class AgentEngine {
      * rule is applied again at the fill: same collateral, leverage cut so the
      * stop sits inside 60% of the way to liquidation, or no trade.
      */
-    private async openPosition(agent: AgentRow, info: PhoenixMarketInfo | null, plan: Plan): Promise<"opened" | "failed" | "stop_too_wide"> {
+    private async openPosition(agent: AgentRow, info: PhoenixMarketInfo | null, plan: Plan): Promise<OpenOutcome> {
         const now = this.now();
         const fill = (await this.markSafe(plan.symbol)) ?? plan.price;
         if (!(fill > 0)) {
@@ -1070,40 +1326,13 @@ export class AgentEngine {
         plan = { ...plan, leverage, sizeUsd: plan.collateralUsd * leverage };
         const { stopPrice, takeProfitPrice } = anchorBracket(plan.side, fill, plan.stopDistance, plan.takeProfitDistance);
         const quantity = plan.sizeUsd / fill;
-        let txSignature: string | undefined;
-
-        if (agent.mode === "live") {
-            const broker = this.deps.live;
-            const follower = await this.store.follower(agent.ownerWallet);
-            if (!broker || !follower) return "failed";
-            const res = await broker.open({
-                owner: agent.ownerWallet,
-                privyWalletId: follower.privyWalletId,
-                symbol: plan.symbol,
-                side: plan.side,
-                quantity,
-                collateralUsd: plan.collateralUsd,
-                stopPrice,
-                takeProfitPrice,
-            });
-            if (!res.ok) {
-                log.warn({ agentId: agent.id, symbol: plan.symbol, error: res.error }, "live open failed");
-                const next = await this.store.updateAgent(agent.id, { status: "paused", pausedReason: "error" });
-                await this.post(next, "error", T.openErrorText(plan.symbol, plan.side, true), { symbol: plan.symbol, side: plan.side });
-                return "failed";
-            }
-            txSignature = res.txSignature;
-            await this.store.spendCredit(agent.ownerWallet);
-        }
-
-        const entryFee = feeUsd(plan.sizeUsd, takerBps(info), this.deps.builderFeeBps);
-        await this.store.insertPosition({
+        const row: AgentPositionRow = {
             id: randomUUID(),
             agentId: agent.id,
             mode: agent.mode,
             symbol: plan.symbol,
             side: plan.side,
-            status: "open",
+            status: agent.mode === "live" ? "opening" : "open",
             sizeUsd: plan.sizeUsd,
             quantity,
             collateralUsd: plan.collateralUsd,
@@ -1122,29 +1351,209 @@ export class AgentEngine {
             highSeen: fill,
             dayStartPnlUsd: null,
             dayStartAt: null,
-            feesUsd: entryFee,
+            feesUsd: feeUsd(plan.sizeUsd, takerBps(info), this.deps.builderFeeBps),
             fundingUsd: 0,
             lastFundingAt: new Date(now),
             exitPrice: null,
             closedAt: null,
             closeReason: null,
             pnlUsd: null,
-            openTx: txSignature ?? null,
+            openTx: null,
             closeTx: null,
-        });
-        const trade = { symbol: plan.symbol, side: plan.side, collateralUsd: plan.collateralUsd, leverage: plan.leverage, stopPrice, takeProfitPrice };
+            traderAccount: null,
+            closeSentAt: null,
+        };
         const reason = plan.reason ?? "You approved it.";
-        await this.post(agent, "opened", T.openedText(reason, trade), {
-            symbol: plan.symbol,
-            side: plan.side,
-            sizeUsd: cents(plan.sizeUsd),
-            leverage: plan.leverage,
-            entryPrice: fill,
-            stopPrice,
-            ...(takeProfitPrice !== null ? { takeProfitPrice } : {}),
-            ...(txSignature ? { txSignature } : {}),
-        });
+        if (agent.mode === "live") return this.openLive(agent, row, reason);
+
+        const pos = await this.store.insertPosition(row);
+        await this.postOpened(agent, pos, reason);
         return "opened";
+    }
+
+    /**
+     * The live order. In order: the owner must not hold the market already,
+     * the credit is taken, the "opening" row is written, then the order goes
+     * out. The row turns "open" once the signature is confirmed; a definite
+     * failure marks it "failed" and refunds the credit; anything unclear stays
+     * "opening" for settleOpenings to decide from the chain.
+     */
+    private async openLive(agent: AgentRow, row: AgentPositionRow, reason: string): Promise<OpenOutcome> {
+        const broker = this.deps.live;
+        const owner = agent.ownerWallet;
+        const follower = await this.store.follower(owner);
+        if (!broker || !follower) return "failed";
+        const side = row.side as Side;
+
+        const holds = await this.ownerHolds(agent, row.symbol);
+        if (holds === null) {
+            await this.postOnce(agent, "error", T.accountUnreadableText(row.symbol, side), { symbol: row.symbol, side }, HOUR_MS);
+            return "failed";
+        }
+        if (holds) {
+            await this.postSkip(agent, row.symbol, side, "owner_holds");
+            return "held";
+        }
+
+        if ((await this.store.spendCredit(owner)) === null) {
+            const next = await this.store.updateAgent(agent.id, { status: "paused", pausedReason: "no_credits" });
+            await this.post(next, "paused", T.pausedText("no_credits"), {});
+            return "no_credits";
+        }
+        let pos: AgentPositionRow;
+        try {
+            pos = await this.store.insertPosition(row);
+        } catch (err) {
+            await this.store.refundCredit(owner);
+            throw err;
+        }
+
+        const res = await broker.open({
+            owner,
+            privyWalletId: follower.privyWalletId,
+            symbol: pos.symbol,
+            side,
+            quantity: pos.quantity,
+            collateralUsd: pos.collateralUsd,
+            stopPrice: pos.stopPrice,
+            takeProfitPrice: pos.takeProfitPrice,
+            clientId: pos.id,
+        });
+        if (!res.txSignature) {
+            log.warn({ agentId: agent.id, positionId: pos.id, symbol: pos.symbol, error: res.error, notSent: res.notSent === true }, "live open failed");
+            if (res.notSent) {
+                await this.failOpening(agent, pos, T.openErrorText(pos.symbol, side, true));
+                return "failed";
+            }
+            // It may or may not have reached Phoenix: the row stays "opening" until the chain says which.
+            return "pending";
+        }
+        const signature = res.txSignature;
+        pos = await this.store.updatePosition(pos.id, { openTx: signature }).catch((err) => {
+            log.error({ agentId: agent.id, positionId: pos.id, txSignature: signature, err: String(err) }, "could not save the open signature");
+            return { ...pos, openTx: signature };
+        });
+        const status = await broker.confirm(signature).catch(() => "unknown" as const);
+        if (status === "failed") {
+            log.warn({ agentId: agent.id, positionId: pos.id, symbol: pos.symbol, txSignature: signature }, "live open failed on chain");
+            await this.failOpening(agent, pos, T.openFailedText(pos.symbol, side));
+            return "failed";
+        }
+        if (status === "unknown") return "pending";
+        return (await this.confirmOpening(agent, pos, reason, await this.accountSafe(owner))) ? "opened" : "pending";
+    }
+
+    /**
+     * Live orders still "opening": settled from their signature, else from the
+     * owner's fresh Phoenix account. Our position showing means it went through;
+     * nothing showing once the order can no longer land means it never traded.
+     */
+    private async settleOpenings(
+        agent: AgentRow,
+        opening: AgentPositionRow[],
+        account: ChainAccount | null,
+        opts: { pause?: boolean } = {}
+    ): Promise<void> {
+        const broker = this.deps.live;
+        if (!broker) return;
+        for (const p of opening) {
+            const side = p.side as Side;
+            const status: TxStatus = p.openTx ? await broker.confirm(p.openTx, { waitMs: 0 }).catch(() => "unknown" as const) : "unknown";
+            if (status === "confirmed") {
+                await this.confirmOpening(agent, p, T.LATE_OPEN_REASON, account);
+                continue;
+            }
+            if (status === "failed") {
+                await this.failOpening(agent, p, T.openFailedText(p.symbol, side), opts);
+                continue;
+            }
+            if (!account) continue;
+            if (account.exists) {
+                const claimed = await this.claimedAccounts(agent.ownerWallet, p.id);
+                if (ownChainPosition(p, account, claimed)) {
+                    await this.confirmOpening(agent, p, T.LATE_OPEN_REASON, account);
+                    continue;
+                }
+            }
+            if (this.now() - p.openedAt.getTime() >= TX_EXPIRE_MS) {
+                await this.failOpening(agent, p, T.openLostText(p.symbol, side), opts);
+            }
+        }
+    }
+
+    /** "opening" → "open", matched to its Phoenix position when the account shows it. */
+    private async confirmOpening(agent: AgentRow, p: AgentPositionRow, reason: string, account: ChainAccount | null): Promise<boolean> {
+        let patch: Partial<AgentPositionRow> = { status: "open", openTx: p.openTx };
+        if (account?.exists) {
+            const own = ownChainPosition(p, account, await this.claimedAccounts(agent.ownerWallet, p.id));
+            if (own) patch = { ...patch, ...chainPatch(p, own) };
+        }
+        const opened = await this.store.transitionPosition(p.id, "opening", patch);
+        if (!opened) return false; // settled elsewhere
+        await this.postOpened(agent, opened, reason);
+        return true;
+    }
+
+    /** "opening" → "failed": nothing traded, so the credit comes back and the agent pauses (pushed). */
+    private async failOpening(agent: AgentRow, p: AgentPositionRow, text: string, opts: { pause?: boolean } = {}): Promise<void> {
+        const failed = await this.store.transitionPosition(p.id, "opening", { status: "failed", closedAt: new Date(this.now()) });
+        if (!failed) return;
+        await this.store.refundCredit(agent.ownerWallet);
+        const current = (await this.store.getAgent(agent.id)) ?? agent;
+        const data: EventData = { symbol: p.symbol, side: p.side as Side };
+        if (opts.pause !== false && current.status === "running") {
+            const next = await this.store.updateAgent(agent.id, { status: "paused", pausedReason: "error" });
+            await this.post(next, "paused", text, data);
+        } else {
+            await this.post(current, "error", text, data);
+        }
+    }
+
+    private async postOpened(agent: AgentRow, p: AgentPositionRow, reason: string): Promise<void> {
+        const side = p.side as Side;
+        const trade = { symbol: p.symbol, side, collateralUsd: p.collateralUsd, leverage: p.leverage, stopPrice: p.stopPrice, takeProfitPrice: p.takeProfitPrice };
+        await this.post(agent, "opened", T.openedText(reason, trade), {
+            symbol: p.symbol,
+            side,
+            sizeUsd: cents(p.sizeUsd),
+            leverage: p.leverage,
+            entryPrice: p.entryPrice,
+            stopPrice: p.stopPrice,
+            ...(p.takeProfitPrice !== null ? { takeProfitPrice: p.takeProfitPrice } : {}),
+            ...(p.openTx ? { txSignature: p.openTx } : {}),
+        });
+    }
+
+    /**
+     * Does the owner already hold `symbol`, from their own trade, a copy or
+     * another agent? Null when their Phoenix account can't be read.
+     */
+    private async ownerHolds(agent: AgentRow, symbol: string): Promise<boolean | null> {
+        const others = (await this.store.ownerAgents(agent.ownerWallet)).filter((a) => a.id !== agent.id && a.mode === "live");
+        if (others.length > 0 && (await this.store.positions(others.map((a) => a.id))).some((p) => p.symbol === symbol && isLiveHeld(p))) {
+            return true;
+        }
+        const account = await this.accountSafe(agent.ownerWallet);
+        if (!account) return null;
+        return account.positions.some((c) => c.symbol === symbol);
+    }
+
+    /** Phoenix accounts already matched to one of the owner's live rows (except `exceptId`). */
+    private async claimedAccounts(owner: string, exceptId?: string): Promise<Set<string>> {
+        const ids = (await this.store.ownerAgents(owner)).filter((a) => a.mode === "live").map((a) => a.id);
+        const rows = await this.store.positions(ids);
+        return new Set(rows.filter((p) => isLiveHeld(p) && p.traderAccount && p.id !== exceptId).map((p) => p.traderAccount!));
+    }
+
+    private async accountSafe(owner: string): Promise<ChainAccount | null> {
+        const broker = this.deps.live;
+        if (!broker) return null;
+        try {
+            return await broker.account(owner);
+        } catch (err) {
+            log.warn({ err: String(err) }, "Phoenix account unreadable");
+            return null;
+        }
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────
@@ -1171,7 +1580,7 @@ export class AgentEngine {
             opts.push !== false &&
             PUSH_TYPES.has(type) &&
             !agent.isHouse &&
-            (type !== "paused" || agent.pausedReason === "daily_loss" || agent.pausedReason === "no_credits");
+            (type !== "paused" || agent.pausedReason === "daily_loss" || agent.pausedReason === "no_credits" || agent.pausedReason === "error");
         if (pushable) {
             await this.deps.notify(agent, eventJson(row)).catch((err) => log.warn({ err: String(err) }, "agent push failed"));
         }

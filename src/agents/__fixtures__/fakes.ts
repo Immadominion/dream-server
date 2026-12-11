@@ -1,7 +1,7 @@
 /** Fakes for agent engine and route tests. Test-only. */
 
 import type { PhoenixMarketInfo } from "../../intel/phoenix-api.js";
-import { AgentEngine, type BrokerResult, type ChainPosition, type LiveBroker } from "../engine.js";
+import { AgentEngine, type BrokerResult, type ChainAccount, type ChainPosition, type LiveBroker, type TxStatus } from "../engine.js";
 import type { AgentMarketData } from "../market-data.js";
 import { MemoryAgentStore, type AgentRow } from "../store.js";
 import type { AgentEventJson, Candle } from "../types.js";
@@ -59,22 +59,69 @@ export class FakeMarket implements AgentMarketData {
 export class FakeBroker implements LiveBroker {
     opens: Array<Parameters<LiveBroker["open"]>[0]> = [];
     closes: Array<Parameters<LiveBroker["close"]>[0]> = [];
+    /** The owner's Phoenix positions; null: the account can't be read. */
     chain: ChainPosition[] | null = [];
+    /** False: Phoenix has no trader account for the wallet. */
+    exists = true;
+    freeCollateralUsd = 1_000_000;
+    wallet: number | null = null;
+    /** The order build fails: nothing is sent. */
     failOpen = false;
+    /** Signing/sending throws: no signature, unknown whether it went out (and whether it lands: `lostLands`). */
+    sendLost = false;
+    lostLands = false;
+    /** How the next open / close signature settles. */
+    openStatus: TxStatus = "confirmed";
+    closeStatus: TxStatus = "confirmed";
+    /** Every signature's current status (tests may change it later). */
+    statuses = new Map<string, TxStatus>();
+    /** Runs as an order is sent, to look at the store at that moment. */
+    onOpen: ((p: Parameters<LiveBroker["open"]>[0]) => void) | null = null;
+    accountReads = 0;
+    private nextAccount = 1;
+    private readonly ours = new Set<string>();
 
     async open(p: Parameters<LiveBroker["open"]>[0]): Promise<BrokerResult> {
         this.opens.push(p);
-        if (this.failOpen) return { ok: false, error: "Phoenix order build failed (500)" };
-        this.chain?.push({ symbol: p.symbol, side: p.side, size: p.quantity, entryPrice: 0 });
-        return { ok: true, txSignature: `open-${this.opens.length}` };
+        this.onOpen?.(p);
+        if (this.failOpen) return { ok: false, error: "Phoenix order build failed (500)", notSent: true };
+        const account = `0:${this.nextAccount++}`;
+        const land = () => {
+            this.ours.add(account);
+            this.chain?.push({ symbol: p.symbol, side: p.side, size: p.quantity, entryPrice: 0, account });
+        };
+        if (this.sendLost) {
+            if (this.lostLands) land();
+            return { ok: false, error: "Privy request timed out" };
+        }
+        const sig = `open-${this.opens.length}`;
+        this.statuses.set(sig, this.openStatus);
+        if (this.openStatus !== "failed") land();
+        return { ok: true, txSignature: sig };
     }
     async close(p: Parameters<LiveBroker["close"]>[0]): Promise<BrokerResult> {
         this.closes.push(p);
-        if (this.chain) this.chain = this.chain.filter((c) => !(c.symbol === p.symbol && c.side === p.side));
-        return { ok: true, txSignature: `close-${this.closes.length}` };
+        const sig = `close-${this.closes.length}`;
+        this.statuses.set(sig, this.closeStatus);
+        if (this.closeStatus === "confirmed") this.landClose(p);
+        return { ok: true, txSignature: sig };
     }
-    async positions(): Promise<ChainPosition[] | null> {
-        return this.chain ? [...this.chain] : null;
+    /** The close lands: the agent's own position on that market leaves the chain. */
+    landClose(p: { symbol: string; side: string }): void {
+        if (!this.chain) return;
+        const i = this.chain.findIndex((c) => c.symbol === p.symbol && c.side === p.side && this.ours.has(c.account));
+        if (i >= 0) this.chain.splice(i, 1);
+    }
+    async account(): Promise<ChainAccount | null> {
+        this.accountReads += 1;
+        if (!this.chain) return null;
+        return { exists: this.exists, positions: this.chain.map((c) => ({ ...c })), freeCollateralUsd: this.freeCollateralUsd };
+    }
+    async walletUsdc(): Promise<number | null> {
+        return this.wallet;
+    }
+    async confirm(signature: string): Promise<TxStatus> {
+        return this.statuses.get(signature) ?? "unknown";
     }
 }
 

@@ -32,7 +32,8 @@ function wallet() {
     return { address, headers };
 }
 
-function setup(opts: { live?: boolean; engineEnabled?: boolean; rosterGate?: boolean } = {}) {
+/** `bound`: what walletAuth's authBound says (unset: the real reader, false for these legacy signatures). */
+function setup(opts: { live?: boolean; engineEnabled?: boolean; rosterGate?: boolean; bound?: boolean } = {}) {
     // The runtime wires the engine's live gate to the roster; rosterGate does the same here.
     let roster: RosterService | null = null;
     const h = harness({ now: NOW, live: opts.live, engineEnabled: opts.engineEnabled, liveGate: opts.rosterGate ? (k) => roster!.liveGate(k) : undefined });
@@ -41,8 +42,9 @@ function setup(opts: { live?: boolean; engineEnabled?: boolean; rosterGate?: boo
     h.market.marks.set("PEARL", 102.5);
     roster = new RosterService(h.store, "does-not-exist.json", () => h.clock.now);
     let created = 0;
-    const app = createAgentRoutes({ engine: h.engine, roster, onCreated: () => (created += 1) });
-    return { ...h, app, createdCount: () => created };
+    const authBound = opts.bound === undefined ? undefined : () => opts.bound!;
+    const app = createAgentRoutes({ engine: h.engine, roster, onCreated: () => (created += 1), authBound });
+    return { ...h, app, roster, createdCount: () => created };
 }
 
 const body = (b: unknown) => JSON.stringify(b);
@@ -157,7 +159,7 @@ describe("agents API", () => {
     });
 
     it("returns the contract's error codes", async () => {
-        const { app } = setup();
+        const { app } = setup({ bound: true });
         const w = wallet();
         const post = async (b: unknown) => {
             const res = await app.request("/", { method: "POST", headers: w.headers(), body: body(b) });
@@ -174,7 +176,7 @@ describe("agents API", () => {
     });
 
     it("refuses Snap (400) and live hiring of a practice-only agent (409 practice_only)", async () => {
-        const { app } = setup({ live: true, rosterGate: true });
+        const { app } = setup({ live: true, rosterGate: true, bound: true });
         const w = wallet();
         const post = async (b: unknown) => {
             const res = await app.request("/", { method: "POST", headers: w.headers(), body: body(b) });
@@ -190,7 +192,7 @@ describe("agents API", () => {
     });
 
     it("maps live-mode refusals to needs_delegation (409) and no_credits (402)", async () => {
-        const { app, store } = setup({ live: true });
+        const { app, store } = setup({ live: true, bound: true });
         const w = wallet();
         const live = { ...practice, mode: "live" };
         let res = await app.request("/", { method: "POST", headers: w.headers(), body: body(live) });
@@ -204,6 +206,47 @@ describe("agents API", () => {
         res = await app.request("/", { method: "POST", headers: w.headers(), body: body(live) });
         expect(res.status).toBe(201);
         expect(((await res.json()) as AgentJson).mode).toBe("live");
+    });
+
+    it("live money actions need a fresh signature bound to the request; practice keeps the plain one", async () => {
+        const { app, engine, store, roster, clock } = setup({ live: true });
+        const signed = createAgentRoutes({ engine, roster, authBound: () => true });
+        const w = wallet();
+        store.followers.set(w.address, { privyWalletId: "privy-1", signerStatus: "active", points: 3 });
+        const send = async (a: typeof app, path: string, method: string, b?: unknown) => {
+            const res = await a.request(path, { method, headers: w.headers(), body: b === undefined ? undefined : body(b) });
+            return { status: res.status, json: (await res.json()) as AgentJson & { error?: string; message?: string } };
+        };
+        const fresh = { status: 401, json: { error: "fresh_signature_required", message: "Sign again to continue." } };
+
+        // Hire: a live agent needs the bound signature (walletAuth's legacy signature isn't).
+        expect(await send(app, "/", "POST", { ...practice, mode: "live", confirmTrades: true })).toMatchObject(fresh);
+        expect(store.agents.size).toBe(0);
+        const live = (await send(signed, "/", "POST", { ...practice, mode: "live", confirmTrades: true })).json;
+        expect(live.mode).toBe("live");
+
+        // Change, resume and approve a live agent: bound only.
+        expect(await send(app, `/${live.id}`, "PATCH", { risk: 1 })).toMatchObject(fresh);
+        expect((await send(signed, `/${live.id}`, "PATCH", { risk: 2 })).json.risk).toBe(2);
+        expect((await send(app, `/${live.id}/pause`, "POST")).json.status).toBe("paused");
+        expect(await send(app, `/${live.id}/resume`, "POST")).toMatchObject(fresh);
+        expect((await send(signed, `/${live.id}/resume`, "POST")).json.status).toBe("running");
+        await engine.tickAgent(live.id);
+        const [proposal] = await engine.events(w.address, live.id, undefined, 1);
+        expect(proposal!.type).toBe("proposal");
+        clock.now += 60_000;
+        expect(await send(app, `/${live.id}/proposals/${proposal!.id}/approve`, "POST")).toMatchObject(fresh);
+        const approved = await signed.request(`/${live.id}/proposals/${proposal!.id}/approve`, { method: "POST", headers: w.headers() });
+        expect(approved.status).toBe(200);
+        // An unknown id is still a 404, not a signature prompt.
+        expect((await send(app, "/nope/resume", "POST")).status).toBe(404);
+
+        // Practice: the plain signature does everything.
+        const p = (await send(app, "/", "POST", practice)).json;
+        expect(p.mode).toBe("practice");
+        expect((await send(app, `/${p.id}`, "PATCH", { risk: 1 })).json.risk).toBe(1);
+        expect((await send(app, `/${p.id}/pause`, "POST")).json.status).toBe("paused");
+        expect((await send(app, `/${p.id}/resume`, "POST")).json.status).toBe("running");
     });
 
     it("refuses new agents while the engine is off", async () => {

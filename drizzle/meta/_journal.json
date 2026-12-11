@@ -57,6 +57,13 @@
       "when": 1797025000000,
       "tag": "0007_copy_engine_safety",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797025540134,
+      "tag": "0008_agents_live_tracking",
+      "breakpoints": true
     }
   ]
 }

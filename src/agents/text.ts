@@ -100,7 +100,7 @@ export function closedText(t: ClosedTextInput): string {
     }
 }
 
-export type SkipReason = Exclude<LimitHit, "same_market"> | "stop_too_wide";
+export type SkipReason = Exclude<LimitHit, "same_market"> | "stop_too_wide" | "owner_holds";
 
 export function skippedText(symbol: string, side: Side, limit: SkipReason): string {
     const setup = `${symbol} set up a ${side}, but`;
@@ -115,6 +115,8 @@ export function skippedText(symbol: string, side: Side, limit: SkipReason): stri
             return `${setup} I was stopped out there less than 2 hours ago, so I'm waiting.`;
         case "budget":
             return `${setup} there isn't enough budget left for another trade. I let it go.`;
+        case "owner_holds":
+            return `${setup} you already hold ${symbol} on Phoenix (your own trade, a copy or another agent), so I left it alone.`;
     }
 }
 
@@ -152,6 +154,27 @@ export function openErrorText(symbol: string, side: Side, live: boolean): string
     return live
         ? `I couldn't place the ${symbol} ${side} order, so I've paused to be safe. Resume me to try again.`
         : `I couldn't price ${symbol} just now, so I skipped this ${side}.`;
+}
+
+/** The live order reached Phoenix and failed there. */
+export function openFailedText(symbol: string, side: Side): string {
+    return `The ${symbol} ${side} order failed on Phoenix, so nothing was traded and your credit is back. I've paused to be safe. Resume me to try again.`;
+}
+
+/** The live order never showed up on Phoenix and can no longer land. */
+export function openLostText(symbol: string, side: Side): string {
+    return `The ${symbol} ${side} order never went through on Phoenix, so nothing was traded and your credit is back. I've paused to be safe. Resume me to try again.`;
+}
+
+/** Opening line for a live order confirmed on a later tick. */
+export const LATE_OPEN_REASON = "Phoenix confirmed my order.";
+
+export function accountUnreadableText(symbol: string, side: Side): string {
+    return `I couldn't read your Phoenix account just now, so I skipped this ${symbol} ${side}.`;
+}
+
+export function closeErrorText(symbol: string): string {
+    return `I couldn't close ${symbol} just now. Its stop is still in place, and I'll try again.`;
 }
 
 export function liveDisabledText(): string {

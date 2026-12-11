@@ -10,6 +10,11 @@
  *   POST /v1/agents/:id/proposals/:eventId/approve | /decline
  *
  * Errors are `{ error: code, message }`.
+ *
+ * Anything that can trade real money (hiring a live agent, and changing,
+ * resuming or approving a trade for one) needs a fresh signature bound to the
+ * request's method and path (`authBound`, set by walletAuth); otherwise 401
+ * `fresh_signature_required`. Practice actions keep the plain signature.
  */
 
 import { Hono, type Context } from "hono";
@@ -27,6 +32,15 @@ export interface AgentRouteDeps {
     roster: RosterService;
     /** Called after an agent is created so it acts without waiting a full tick. */
     onCreated?: () => void;
+    /** Whether the request carried a fresh signature bound to it (default: walletAuth's `authBound`). */
+    authBound?: (c: Context) => boolean;
+}
+
+/** walletAuth sets `authBound` only for a fresh signature bound to the method and path; missing is false. */
+const readAuthBound = (c: Context): boolean => c.get("authBound" as never) === true;
+
+function freshSignatureRequired(c: Context) {
+    return c.json({ error: "fresh_signature_required", message: "Sign again to continue." }, 401);
 }
 
 const runFor = z.enum(["1d", "3d", "7d", "open"]);
@@ -85,6 +99,10 @@ function fail(c: Context, err: unknown) {
 export function createAgentRoutes(deps: AgentRouteDeps): Hono<WalletAuthEnv> {
     const app = new Hono<WalletAuthEnv>();
     const { engine } = deps;
+    const bound = deps.authBound ?? readAuthBound;
+    /** A live agent's money actions need a bound signature. */
+    const liveNeedsBound = async (c: Context<WalletAuthEnv>): Promise<boolean> =>
+        !bound(c) && (await engine.owned(c.get("walletAddress"), c.req.param("id")!)).mode === "live";
 
     // Public, registered before walletAuth.
     app.get("/roster", rateLimit("agents-roster", { windowMs: 60_000, perIp: 60 }), async (c) => {
@@ -108,6 +126,7 @@ export function createAgentRoutes(deps: AgentRouteDeps): Hono<WalletAuthEnv> {
         if (typeof body === "symbol") return c.json({ error: "invalid_request", message: "Body must be JSON." }, 400);
         const parsed = createSchema.safeParse(body);
         if (!parsed.success) return invalid(c, parsed.error);
+        if (parsed.data.mode === "live" && !bound(c)) return freshSignatureRequired(c);
         try {
             const agent = await engine.create(c.get("walletAddress"), parsed.data);
             log.info({ owner: c.get("walletAddress"), id: agent.id, kind: agent.kind, mode: agent.mode }, "agent created");
@@ -124,6 +143,7 @@ export function createAgentRoutes(deps: AgentRouteDeps): Hono<WalletAuthEnv> {
         const parsed = patchSchema.safeParse(body);
         if (!parsed.success) return invalid(c, parsed.error);
         try {
+            if (await liveNeedsBound(c)) return freshSignatureRequired(c);
             return c.json(await engine.patch(c.get("walletAddress"), c.req.param("id"), parsed.data));
         } catch (err) {
             return fail(c, err);
@@ -140,6 +160,7 @@ export function createAgentRoutes(deps: AgentRouteDeps): Hono<WalletAuthEnv> {
 
     app.post("/:id/resume", async (c) => {
         try {
+            if (await liveNeedsBound(c)) return freshSignatureRequired(c);
             return c.json(await engine.resume(c.get("walletAddress"), c.req.param("id")));
         } catch (err) {
             return fail(c, err);
@@ -172,6 +193,7 @@ export function createAgentRoutes(deps: AgentRouteDeps): Hono<WalletAuthEnv> {
 
     app.post("/:id/proposals/:eventId/approve", async (c) => {
         try {
+            if (await liveNeedsBound(c)) return freshSignatureRequired(c);
             return c.json(await engine.approve(c.get("walletAddress"), c.req.param("id"), c.req.param("eventId")));
         } catch (err) {
             return fail(c, err);

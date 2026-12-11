@@ -342,7 +342,9 @@ describe("live", () => {
         await h2.engine.tickAgent(a2.id);
         h2.clock.now = NOW + 24 * H + 60_000;
         await h2.engine.tickAgent(a2.id);
-        expect(h2.broker.closes).toEqual([{ owner: OWNER, privyWalletId: "privy-1", symbol: "PEARL", side: "long", quantity: 60 / 102.5 }]);
+        expect(h2.broker.closes).toEqual([
+            { owner: OWNER, privyWalletId: "privy-1", symbol: "PEARL", side: "long", quantity: 60 / 102.5, clientId: [...h2.store.positionRows.keys()][0] },
+        ]);
         json = (await h2.engine.list(OWNER))[0]!;
         expect(json.lastEvent?.data).toMatchObject({ reason: "time", txSignature: "close-1" });
     });

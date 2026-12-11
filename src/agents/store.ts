@@ -3,7 +3,7 @@
  * tests. Only what the engine and routes need.
  */
 
-import { and, desc, eq, gt, inArray, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, lt, notInArray, or, sql } from "drizzle-orm";
 import {
     agentEvents,
     agentPositions,
@@ -57,11 +57,17 @@ export interface AgentStore {
 
     insertPosition(p: AgentPositionRow): Promise<AgentPositionRow>;
     updatePosition(id: string, patch: Partial<AgentPositionRow>): Promise<AgentPositionRow>;
+    /** Apply `patch` only while the position's status is still `from`; null when it no longer is. */
+    transitionPosition(id: string, from: string, patch: Partial<AgentPositionRow>): Promise<AgentPositionRow | null>;
     positions(agentIds: string[]): Promise<AgentPositionRow[]>;
+    /** Stopped or ended agents with a live position still settling (an unconfirmed open or close). */
+    unsettledLiveAgents(): Promise<AgentRow[]>;
 
     follower(wallet: string): Promise<FollowerInfo | null>;
     /** Take one credit if the balance is above zero; the new balance, or null if none was taken. */
     spendCredit(wallet: string): Promise<number | null>;
+    /** Give back one credit taken for an order that never traded. */
+    refundCredit(wallet: string): Promise<void>;
 }
 
 type Db = typeof import("../db/index.js").db;
@@ -155,9 +161,35 @@ export class PgAgentStore implements AgentStore {
         return r;
     }
 
+    async transitionPosition(id: string, from: string, patch: Partial<AgentPositionRow>): Promise<AgentPositionRow | null> {
+        const [r] = await this.db
+            .update(agentPositions)
+            .set(patch)
+            .where(and(eq(agentPositions.id, id), eq(agentPositions.status, from)))
+            .returning();
+        return r ?? null;
+    }
+
     positions(agentIds: string[]): Promise<AgentPositionRow[]> {
         if (agentIds.length === 0) return Promise.resolve([]);
         return this.db.select().from(agentPositions).where(inArray(agentPositions.agentId, agentIds)).orderBy(agentPositions.openedAt);
+    }
+
+    async unsettledLiveAgents(): Promise<AgentRow[]> {
+        const rows = await this.db
+            .selectDistinct({ agentId: agentPositions.agentId })
+            .from(agentPositions)
+            .where(
+                and(
+                    eq(agentPositions.mode, "live"),
+                    or(eq(agentPositions.status, "opening"), and(eq(agentPositions.status, "open"), isNotNull(agentPositions.closeSentAt)))
+                )
+            );
+        if (rows.length === 0) return [];
+        return this.db
+            .select()
+            .from(agents)
+            .where(and(inArray(agents.id, rows.map((r) => r.agentId)), notInArray(agents.status, ["running", "paused"])));
     }
 
     async follower(wallet: string): Promise<FollowerInfo | null> {
@@ -176,6 +208,13 @@ export class PgAgentStore implements AgentStore {
             .where(and(eq(followerWallets.followerWallet, wallet), gt(followerWallets.points, 0)))
             .returning({ points: followerWallets.points });
         return r ? r.points : null;
+    }
+
+    async refundCredit(wallet: string): Promise<void> {
+        await this.db
+            .update(followerWallets)
+            .set({ points: sql`${followerWallets.points} + 1`, updatedAt: new Date() })
+            .where(eq(followerWallets.followerWallet, wallet));
     }
 }
 
@@ -261,6 +300,19 @@ export class MemoryAgentStore implements AgentStore {
         this.positionRows.set(id, next);
         return { ...next };
     }
+    async transitionPosition(id: string, from: string, patch: Partial<AgentPositionRow>) {
+        const cur = this.positionRows.get(id);
+        if (!cur || cur.status !== from) return null;
+        return this.updatePosition(id, patch);
+    }
+    async unsettledLiveAgents() {
+        const ids = new Set(
+            [...this.positionRows.values()]
+                .filter((p) => p.mode === "live" && (p.status === "opening" || (p.status === "open" && p.closeSentAt)))
+                .map((p) => p.agentId)
+        );
+        return [...this.agents.values()].filter((a) => ids.has(a.id) && a.status !== "running" && a.status !== "paused").map((a) => ({ ...a }));
+    }
     async positions(agentIds: string[]) {
         return [...this.positionRows.values()]
             .filter((p) => agentIds.includes(p.agentId))
@@ -276,5 +328,9 @@ export class MemoryAgentStore implements AgentStore {
         if (!f || f.points <= 0) return null;
         f.points -= 1;
         return f.points;
+    }
+    async refundCredit(wallet: string) {
+        const f = this.followers.get(wallet);
+        if (f) f.points += 1;
     }
 }
